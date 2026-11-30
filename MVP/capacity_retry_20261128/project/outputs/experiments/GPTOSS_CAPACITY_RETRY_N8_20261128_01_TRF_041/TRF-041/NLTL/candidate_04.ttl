@@ -1,0 +1,119 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix vocab:<https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+@prefix ex:   <http://example.org/shacl#> .
+
+ex:PlatingThicknessShape
+    a sh:NodeShape ;
+    sh:targetClass vocab:plating ;
+    sh:label "Shell plating thickness calculation (TRF‑041 clause 4.3.2)" ;
+    sh:description """ 
+    Implements the formulae given in Ice Class Regulations clause 4.3.2:
+
+    • Transverse framing: t = 667·s·√(f₁·p_pp/σ_y) + t_c
+    • Longitudinal framing: t = 667·s·√(p/(f₂·σ_y)) + t_c
+
+    where
+      s  – frame spacing (vocab:spacing) [m]
+      f₁ – transverse plating factor (vocab:transversePlatingFactorF1) [unit‑less]
+      f₂ – longitudinal plating factor (vocab:longitudinalPlatingFactorF2) [unit‑less]
+      σ_y – yield strength (vocab:yieldStrength) [MPa]
+      p  – ice pressure (vocab:icePressure) [MPa]
+      p_pp = 0.75·p
+      t_c – corrosion/abrasion addition (vocab:corrosionAbrasionAddition) [mm]
+
+    The required shell plating thickness is expressed with the property
+    vocab:requiredShellPlatingThickness (a QUDT QuantityValue).  The shape checks
+    that the numeric value of this quantity is consistent with the appropriate
+    formula for the plating’s framing orientation (vocab:platingFramingOrientation).
+
+    NOTE: The term *t_c* (corrosion/abrasion addition) is not present in the
+    supplied ontology.  Consequently the full formula cannot be evaluated;
+    the shape reports a violation when the calculated value (without *t_c*)
+    differs from the recorded required thickness, and emits a warning that the
+    missing *t_c* term makes the check incomplete.
+    """ ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message """ 
+        Required shell plating thickness (${required}) does not match the
+        computed value (${calc}) for the indicated framing orientation.
+        The calculation omits the term t_c because it is not represented in the
+        current ontology; therefore the result is partial and may be
+        misleading.
+        """ ;
+        sh:select """ 
+        PREFIX vocab:  <https://w3id.org/nltl/vocab#>
+        PREFIX qudt:   <http://qudt.org/schema/qudt#>
+        PREFIX unit:   <http://qudt.org/vocab/unit/>
+        PREFIX xsd:    <http://www.w3.org/2001/XMLSchema#>
+        SELECT $this ?required ?calc WHERE {
+            # --- required thickness -------------------------------------------------
+            $this vocab:requiredShellPlatingThickness ?reqQV .
+            ?reqQV qudt:numericValue ?required .
+
+            # --- geometric / material inputs ----------------------------------------
+            $this vocab:spacing ?sQV .
+            ?sQV qudt:numericValue ?s .
+
+            $this vocab:yieldStrength ?ysQV .
+            ?ysQV qudt:numericValue ?sigmaY .
+
+            $this vocab:platingFramingOrientation ?orientation .
+
+            OPTIONAL { $this vocab:transversePlatingFactorF1 ?f1QV .
+                       ?f1QV qudt:numericValue ?f1 . }
+            OPTIONAL { $this vocab:longitudinalPlatingFactorF2 ?f2QV .
+                       ?f2QV qudt:numericValue ?f2 . }
+
+            OPTIONAL { $this vocab:icePressure ?pQV .
+                       ?pQV qudt:numericValue ?p . }
+
+            # --- derived quantities -------------------------------------------------
+            BIND(0.75 * ?p AS ?p_pp) .
+            BIND(667 * ?s AS ?base) .
+
+            # --- formula depending on orientation ----------------------------------
+            BIND(
+                IF(?orientation = vocab:transverseFramingOrientation,
+                    (?base * SQRT(?f1 * ?p_pp / ?sigmaY)),
+                    IF(?orientation = vocab:longitudinalFramingOrientation,
+                        (?base * SQRT(?p / (?f2 * ?sigmaY))),
+                        UNDEF)
+                ) AS ?calcNoTc
+            ) .
+
+            # The term t_c (corrosion/abrasion addition) is not represented; the
+            # calculated value therefore corresponds to the formula without that
+            # additive term.
+            BIND(?calcNoTc AS ?calc) .
+
+            FILTER(BOUND(?calc) && ABS(?required - ?calc) > 0.001)
+        }
+        """ ;
+        sh:severity sh:Warning ;
+    ] .
+
+# ---------------------------------------------------------------------------
+# Helper shape to flag the absence of the required t_c (corrosion/abrasion
+# addition) property on any plating instance.  This records the material
+# ambiguity explicitly, as required by the instruction set.
+#
+ex:MissingTcWarningShape
+    a sh:NodeShape ;
+    sh:targetClass vocab:plating ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:severity sh:Warning ;
+        sh:message "The property vocab:corrosionAbrasionAddition (t_c) required for the full thickness calculation is not present in the ontology." ;
+        sh:select """
+        PREFIX vocab: <https://w3id.org/nltl/vocab#>
+        SELECT $this WHERE {
+            FILTER NOT EXISTS { $this vocab:corrosionAbrasionAddition ?tc . }
+        }
+        """ ;
+    ] .

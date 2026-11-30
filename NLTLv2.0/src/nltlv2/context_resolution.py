@@ -179,10 +179,10 @@ class Resolver:
 # Per-run context-question bookkeeping, not a new controller or semantic oracle.
 def question_key(missing,kind):return digest(json.dumps([kind,' '.join(missing.split())],ensure_ascii=False))
 
-def unresolved_questions(ledger,context):
+def unresolved_questions(ledger,context,execution=None):
  """Readable immutable question history, with CURRENT evidence aliases."""
  from .evidence import evidence_catalog
- catalog=evidence_catalog(context);byhash={e['evidence_sha256']:e for e in catalog['entries']};out=[]
+ catalog=evidence_catalog(context,execution);byhash={e['evidence_sha256']:e for e in catalog['entries']};out=[]
  for q in ledger.values():
   if q['status']!='STILL_UNRESOLVED':continue
   refs=[]

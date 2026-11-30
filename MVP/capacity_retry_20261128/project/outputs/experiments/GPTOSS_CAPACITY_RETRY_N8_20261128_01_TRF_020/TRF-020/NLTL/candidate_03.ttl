@@ -1,0 +1,196 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix :     <#> .
+
+:ShipEngineOutputShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:ship ;
+    
+    ## --- Basic required properties -------------------------------------------------
+    # Construction stage date (must be on or after 2003‑09‑01)
+    sh:property [
+        sh:path nltl:constructionStageDate ;
+        sh:datatype xsd:date ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "A ship must have exactly one constructionStageDate." ;
+    ] ;
+    
+    # Ice class must be one of IA Super, IA, IB, IC
+    sh:property [
+        sh:path nltl:iceClass ;
+        sh:in ( nltl:iceClassIaSuper nltl:iceClassIa nltl:iceClassIb nltl:iceClassIc ) ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "Ice class must be IA Super, IA, IB or IC." ;
+    ] ;
+    
+    # Propeller count (1, 2 or 3)
+    sh:property [
+        sh:path nltl:propellerCount ;
+        sh:datatype xsd:integer ;
+        sh:minInclusive 1 ;
+        sh:maxInclusive 3 ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "Propeller count must be an integer between 1 and 3." ;
+    ] ;
+    
+    # Propeller pitch control type (controllable or fixed)
+    sh:property [
+        sh:path nltl:propellerPitchControlType ;
+        sh:in ( nltl:controllablePitch nltl:fixedPitch ) ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "Propeller pitch control type must be CP (controllable) or FP (fixed)." ;
+    ] ;
+    
+    # Engine‑output coefficient Ke (dimensionless quantity)
+    sh:property [
+        sh:path nltl:engineOutputCoefficientKe ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "engineOutputCoefficientKe (Ke) must be supplied as a QuantityValue." ;
+    ] ;
+    
+    # Brash‑ice channel resistance RCH (force, N)
+    sh:property [
+        sh:path nltl:brashIceChannelResistanceRch ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "RCH must be supplied as a QuantityValue." ;
+    ] ;
+    
+    # Propeller diameter Dp (length, m)
+    sh:property [
+        sh:path nltl:propellerDiameter ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "propellerDiameter must be supplied as a QuantityValue." ;
+    ] ;
+    
+    # Maximum continuous rating power (engine output, kW)
+    sh:property [
+        sh:path nltl:maximumContinuousRatingPower ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "maximumContinuousRatingPower must be supplied as a QuantityValue." ;
+    ] ;
+    
+    ## --- SPARQL based constraints -------------------------------------------------
+    # 1. Construction date on/after 2003‑09‑01
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """
+            SELECT $this (STR(?date) AS ?dateStr)
+            WHERE {
+                $this nltl:constructionStageDate ?date .
+                FILTER ( ?date >= "2003-09-01"^^xsd:date )
+            }
+        """ ;
+        sh:message "The ship’s constructionStageDate must be on or after 2003‑09‑01." ;
+        sh:severity sh:Violation
+    ] ;
+    
+    # 2. Engine‑output floor based on ice class (1000 kW for IA, IB, IC; 2800 kW for IA Super)
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+            SELECT $this ?actualPower
+            WHERE {
+                $this nltl:iceClass ?ic .
+                $this nltl:maximumContinuousRatingPower ?mpNode .
+                ?mpNode qudt:numericValue ?actualPower .
+                FILTER ( ?actualPower >= IF( ?ic = nltl:iceClassIaSuper, 2800.0, 1000.0 ) )
+            }
+        """ ;
+        sh:message "Engine output must meet the minimum floor: 2800 kW for IA Super, 1000 kW for IA, IB, IC." ;
+        sh:severity sh:Violation
+    ] ;
+    
+    # 3. Verify that the supplied Ke value matches the table for the given propellerCount and pitch type.
+    #    (The exact mapping is retained as an **unresolved** material ambiguity – the shape records the requirement.)
+    #    This constraint therefore only flags the situation as informational.
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            SELECT $this ?pc ?pt ?keVal ?expectedKe
+            WHERE {
+                $this nltl:propellerCount ?pc .
+                $this nltl:propellerPitchControlType ?pt .
+                $this nltl:engineOutputCoefficientKe ?keNode .
+                ?keNode qudt:numericValue ?keVal .
+                BIND ( IF( ?pc = 1 && ?pt = nltl:controllablePitch, 2.03,
+                      IF( ?pc = 1 && ?pt = nltl:fixedPitch,       2.26,
+                      IF( ?pc = 2 && ?pt = nltl:controllablePitch, 1.44,
+                      IF( ?pc = 2 && ?pt = nltl:fixedPitch,       1.60,
+                      IF( ?pc = 3 && ?pt = nltl:controllablePitch, 1.18,
+                      IF( ?pc = 3 && ?pt = nltl:fixedPitch,       1.31,
+                      -1) ) ) ) ) ) AS ?expectedKe )
+                FILTER ( ?expectedKe >= 0 && ?keVal != ?expectedKe )
+            }
+        """ ;
+        sh:message "The supplied engineOutputCoefficientKe does not match the value defined in Table 3‑1 for the given propellerCount and pitch control type." ;
+        sh:severity sh:Info
+    ] ;
+    
+    # 4. Engine‑output adequacy using the formula P_min = Ke * (RCH/1000)^(3/2) / Dp
+    #    The calculation is performed once (the draught‑dependence of auxiliary parameters is not captured here;
+    #    this is recorded as an unresolved ambiguity).
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+            SELECT $this
+            WHERE {
+                $this nltl:engineOutputCoefficientKe ?keNode .
+                $this nltl:brashIceChannelResistanceRch ?rchNode .
+                $this nltl:propellerDiameter ?dpNode .
+                $this nltl:maximumContinuousRatingPower ?mpNode .
+                
+                ?keNode qudt:numericValue ?ke .
+                ?rchNode qudt:numericValue ?rch .
+                ?dpNode qudt:numericValue ?dp .
+                ?mpNode qudt:numericValue ?actualPower .
+                
+                FILTER ( ?actualPower >= ( ?ke * pow( ( ?rch / 1000.0 ), 1.5 ) / ?dp ) )
+            }
+        """ ;
+        sh:message "Engine output (maximumContinuousRatingPower) must be at least the calculated P_min = Ke·(RCH/1000)^(3/2) / Dp." ;
+        sh:severity sh:Violation
+    ] ;
+    
+    ## --- Comments on unresolved / ambiguous aspects ---------------------------------
+    # The regulatory text states that the calculation must be performed for two draughts
+    # (UIWL and LIWL) and that L and B are to be taken only at UIWL. The current SHACL
+    # model does **not** capture draught‑dependent parameters (e.g., displacement, hull
+    # geometry) because the supplied ontology does not provide properties for those
+    # values. Consequently the formula is applied once with the available quantities,
+    # and the need for separate UIWL/LIWL evaluations is recorded as an unresolved
+    # material ambiguity.
+    
+    # The minimum‑power floor (1000 kW / 2800 kW) is enforced, but the regulation also
+    # imposes a “no less than the greater of the two outputs” requirement. Since the
+    # two outputs cannot be distinguished without additional draught‑specific data,
+    # this aspect remains unresolved in the present shape.
+    
+    # Any further derived quantities (e.g., minimumRequiredPowerAtUpperIceWaterline,
+    # minimumRequiredPowerAtLowerIceWaterline) are not modelled as separate properties;
+    # they can be introduced in downstream shapes if the required input data become
+    # available.
+    .

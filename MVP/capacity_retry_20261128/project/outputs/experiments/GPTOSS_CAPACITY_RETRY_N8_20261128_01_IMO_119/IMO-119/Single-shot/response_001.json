@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix qudt: <http://qudt.org/schema/qudt/> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix ex:   <http://example.org/shacl/> .\n\n# -----------------------------------------------------------------\n# Helper shape to check that an ice concentration value is > 0.1\n# (dimensionless, unit UNITLESS)\n# -----------------------------------------------------------------\nex:IceConcentrationValueShape\n    a sh:NodeShape ;\n    sh:targetObjectsOf nltl:iceConcentration ;\n    sh:property [\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minExclusive 0.1 ;\n        sh:message \"Ice concentration must exceed 0.1 (i.e., > 1/10) for the applicability of clause 4.2.3.\" ;\n    ] .\n\n# -----------------------------------------------------------------\n# Main shape that encodes the regulatory requirement of IMO‑119 / 4.2.3\n# -----------------------------------------------------------------\nex:SewageDischargeRequirementShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:message \"Ship does not satisfy the sewage‑discharge conditions of IMO‑119 §4.2.3.\" ;\n    \n    # -----------------------------------------------------------------\n    # SPARQL based conditional constraint:\n    #   If a ship is Category A or B, operates in ice concentration > 1/10,\n    #   for an extended period, and discharges sewage, then\n    #   - an approved sewage‑treatment plant must be used,\n    #   - the relevant MARPOL Annex IV certification must be in the\n    #     “Approved” evidence state,\n    #   - the Administration’s discharge approval must be “Approved”.\n    # -----------------------------------------------------------------\n    sh:condition [\n        a sh:SPARQLConstraint ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt/>\n            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>\n            PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n\n            SELECT $this (COUNT(*) AS ?violationCount) WHERE {\n                # Ship must be Category A or B\n                $this nltl:shipCategory ?cat .\n                FILTER(?cat = <https://w3id.org/nltl/vocab#polarShipCategoryA> ||\n                       ?cat = <https://w3id.org/nltl/vocab#polarShipCategoryB>)\n\n                # Ice concentration > 0.1\n                $this nltl:iceConcentration ?icQ .\n                ?icQ qudt:numericValue ?icVal .\n                FILTER(xsd:decimal(?icVal) > 0.1)\n\n                # Extended‑period operation = true\n                $this nltl:extendedPeriodOperation true .\n\n                # Sewage discharge occurs = true (the condition we are checking)\n                $this nltl:sewageDischargeOccurs true .\n\n                # ---- Now check the required evidences ----\n                # Approved sewage‑treatment plant used?\n                FILTER NOT EXISTS {\n                    $this nltl:approvedSewageTreatmentPlantUsed true .\n                }\n\n                # MARPOL Annex IV 9.1.1 / 9.2.1 certification status = Approved ?\n                FILTER NOT EXISTS {\n                    $this nltl:marpolAnnexIvRegulation9Point1Point1Or9Point2Point1CertificationStatus <https://w3id.org/nltl/vocab#evidenceStateApproved> .\n                }\n\n                # Administration discharge approval status = Approved ?\n                FILTER NOT EXISTS {\n                    $this nltl:administrationDischargeApprovalStatus <https://w3id.org/nltl/vocab#evidenceStateApproved> .\n                }\n            } GROUP BY $this\n            HAVING (COUNT(*) > 0)\n        \"\"\" ;\n        sh:message \"\"\"\n            A ship that is Category A or B, operating in ice concentration > 1/10 for an\n            extended period and discharging sewage must (1) use an approved sewage‑treatment\n            plant, (2) hold an “Approved” certification for MARPOL Annex IV reg 9.1.1/9.2.1,\n            and (3) have an “Approved” Administration discharge approval. One or more of these\n            evidences are missing.\n        \"\"\" ;\n    ] .\n\n# -----------------------------------------------------------------\n# Explicit property constraints (non‑conditional) to document the\n# expected datatypes / ranges for the involved properties.\n# -----------------------------------------------------------------\nex:ShipPropertyShapes\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    \n    # shipCategory must reference a polarShipCategoryValue\n    sh:property [\n        sh:path nltl:shipCategory ;\n        sh:class nltl:polarShipCategoryValue ;\n        sh:message \"shipCategory must reference a polar ship‑category value.\" ;\n    ] ;\n    \n    # iceConcentration links to a QuantityValue (already validated by the helper shape)\n    sh:property [\n        sh:path nltl:iceConcentration ;\n        sh:class <http://qudt.org/schema/qudt/QuantityValue> ;\n        sh:message \"iceConcentration must link to a QUDT QuantityValue.\" ;\n    ] ;\n    \n    # extendedPeriodOperation – boolean\n    sh:property [\n        sh:path nltl:extendedPeriodOperation ;\n        sh:datatype xsd:boolean ;\n        sh:message \"extendedPeriodOperation must be an xsd:boolean.\" ;\n    ] ;\n    \n    # sewageDischargeOccurs – boolean\n    sh:property [\n        sh:path nltl:sewageDischargeOccurs ;\n        sh:datatype xsd:boolean ;\n        sh:message \"sewageDischargeOccurs must be an xsd:boolean.\" ;\n    ] ;\n    \n    # approvedSewageTreatmentPlantUsed – boolean\n    sh:property [\n        sh:path nltl:approvedSewageTreatmentPlantUsed ;\n        sh:datatype xsd:boolean ;\n        sh:message \"approvedSewageTreatmentPlantUsed must be an xsd:boolean.\" ;\n    ] ;\n    \n    # marpolAnnexIvRegulation9Point1Point1Or9Point2Point1CertificationStatus – evidenceState\n    sh:property [\n        sh:path nltl:marpolAnnexIvRegulation9Point1Point1Or9Point2Point1CertificationStatus ;\n        sh:class nltl:evidenceState ;\n        sh:message \"Certification status must be an evidenceState individual.\" ;\n    ] ;\n    \n    # administrationDischargeApprovalStatus – evidenceState\n    sh:property [\n        sh:path nltl:administrationDischargeApprovalStatus ;\n        sh:class nltl:evidenceState ;\n        sh:message \"Administration approval status must be an evidenceState individual.\" ;\n    ] .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 27545,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 26880,
+      "input_tokens_per_turn": [
+        27545
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 3193,
+    "output_tokens_details": {
+      "reasoning_tokens": 1604,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        3193
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 30738
+  },
+  "provider_response": {
+    "id": "resp_85db1d039bbf4218",
+    "created_at": 1795862772,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_b58a8c666725d542",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to produce SHACL shapes representing the requirement. The requirement: Category A and B ships operating in areas of ice concentration >1/10 for extended periods may only discharge sewage using approved sewage treatment plant certified per MARPOL Annex IV reg 9.1.1 or 9.2.1. Discharges subject to approval by Administration.\n\nWe have properties: shipCategory (object property linking benchmarkEntity to polarShipCategoryValue), iceConcentration (quantity property, QuantityValue), extendedPeriodOperation (boolean), approvedSewageTreatmentPlantUsed (boolean), marpolAnnexIvRegulation9Point1Point1Or9Point2Point1CertificationStatus (evidenceState), administrationDischargeApprovalStatus (evidenceState), sewageDischargeOccurs (boolean). Also maybe need to assert that for ships meeting criteria, sewageDischargeOccurs implies approved plant used, certification status approved, admin approval status approved.\n\nWe must not invent owners beyond termOwners: all are owned by ship (benchmarkEntity). Create a shape targeting ship: sh:targetClass <https://w3id.org/nltl/vocab#ship>. Within shape we can define constraints using sh:property with sh:path etc. For conditional logic, SHACL provides sh:if, sh:then? Actually SHACL has sh:if (sh:property with sh:condition?). There's sh:or, sh:and, sh:property with sh:qualifiedValueShape etc. For conditional constraints, we can use sh:property with sh:path and sh:in etc and sh:message. But we need to express that when shipCategory is A or B, iceConcentration > 0.1 (since unitless, numeric > 0.1) and extendedPeriodOperation true, then approvedSewageTreatmentPlantUsed must be true, marpol certification must be evidenceStateApproved, admin approval must be evidenceStateApproved, and sewageDischargeOccurs true? Actually requirement says may only discharge sewage using approved plant ... such discharges subject to approval. So if discharge occurs, the other conditions must hold. Could model as implication: if sewageDischargeOccurs true then (approvedPlantUsed true AND certificationStatus Approved AND adminApproval Approved). Also applicability condition: shipCategory in {A,B} AND iceConcentration >0.1 AND extendedPeriodOperation true. So the shape can have sh:property for sewageDischargeOccurs with sh:if? SHACL has sh:condition?? Actually SHACL 1.1 introduces sh:if and sh:then? Not exactly; there is sh:qualifiedValueShape with sh:qualifiedMinCount. Could use sh:or to combine all constraints. Simpler: Add a shape with sh:targetClass ship, then a sh:rule or sh:property that uses sh:path sewageDischargeOccurs with sh:hasValue true and then add sh:property constraints that are required only when condition holds? Could use sh:property with sh:path shipCategory and sh:in list of category A/B, but that applies to all ships, not conditional. Maybe use sh:property with sh:or containing two branch: one where conditions not met (no constraints) and one where conditions met (must have properties). Use sh:or with two sh:node shapes: a generic one (empty) and a constrained one with required properties. Use sh:nodeKind sh:BlankNode? Actually can embed shapes with sh:node.\n\nDefine a shape ex:ShipSewageDischargeShape targeting ship.\n\nInside shape, define sh:or with two shapes: ex:NonApplicableShape (no constraints) and ex:ApplicableShape (requires properties). Use sh:property for each constraint inside ApplicableShape with sh:qualified.\n\nImplement numeric comparison: iceConcentration > 0.1. Use sh:property with sh:path iceConcentration, sh:datatype xsd:decimal, sh:minExclusive 0.1. But iceConcentration is an object property linking to QuantityValue; we need to traverse to numericValue via qudt:numericValue. Could use sh:property with sh:path [ iceConcentration / qudt:numericValue ] but SHACL allows path with sequence: sh:alternativePath? Actually sh:path can be an rdf:List with sh:inversePath etc; but simpler: define a shape for the QuantityValue node with sh:property numericValue constraints. So ship's iceConcentration points to QuantityValue node; we can require that that node has numericValue >0.1. So in ApplicableShape, we can define sh:property with sh:path iceConcentration, sh:node ex:IceConcentrationValueShape. Then define ex:IceConcentrationValueShape with sh:property sh:path qudt:numericValue, sh:minExclusive 0.1.\n\nAlso require shipCategory is A or B: sh:property with sh:path shipCategory, sh:in (list of two individuals). Use rdf:List of individuals.\n\nextendedPeriodOperation true: sh:property sh:path extendedPeriodOperation, sh:hasValue true.\n\nIf sewageDischargeOccurs true: maybe also require approvedPlantUsed true, certification status evidenceStateApproved, adminApproval evidenceStateApproved.\n\nDefine property constraints with sh:hasValue true for booleans; for object properties, require that the target is evidenceStateApproved (the individual). Use sh:hasValue with that IRI.\n\nThus: in ApplicableShape add sh:property for approvedSewageTreatmentPlantUsed sh:hasValue true, marpolAnnexIv... sh:hasValue evidenceStateApproved, administrationDischargeApprovalStatus sh:hasValue evidenceStateApproved.\n\nNow combine conditionally: Use sh:targetClass ship, then sh:or of two shapes: one is ex:GeneralShape (no constraints) perhaps just accept any ship; but sh:or expects each branch to be a shape that must validate. Actually to make conditional: Use sh:if? There's a notion of SHACL property shapes with sh:condition? But I'm not sure. Another method: use sh:property with sh:path shipCategory and sh:in list; but we want constraints only when in list and other conditions. Could use sh:property with sh:path shipCategory and sh:in ... combined with sh:property for other things with sh:qualifiedValueShape? Actually you could set sh:property for shipCategory with sh:minCount 1 and sh:in list; then combine with sh:property for other properties also with minCount 1 and perhaps sh:or? But that would require all ships to meet those constraints, not conditional.\n\nSimpler: encode the rule as separate shape: ex:ApplicableSewageDischargeShape with sh:targetClass ship and a condition that matches ships meeting criteria using sh:filterShape? SHACL does not have filter; there is SHACL-SPARQL where you can write a SPARQL constraint to express implication. Use sh:constraintComponent sh:SPARQLConstraint with a SELECT that returns violations if condition holds and required properties missing.\n\nThat is acceptable. Provide a sh:SPARQLConstraint with a SELECT that checks for ships where shipCategory is A or B, iceConcentration numeric >0.1, extendedPeriodOperation true, sewageDischargeOccurs true, but missing approvedPlantUsed true or certification not approved etc. Then produce a sh:message.\n\nThus we create a shape ex:SewageDischargeRequirementShape targeting ship, with sh:property for each property maybe not needed; just use SPARQL constraint.\n\nBut need to use correct IRIs and prefixes.\n\nAdd prefix ex, sh, xsd, rdf, rdfs, qudt, nltl.\n\nWrite the SHACL Turtle.\n\nInclude shapes: ex:IceConcentrationValueShape as reusable.\n\nDefine list of category individuals.\n\nNow produce answer with <BEGIN_SHACL> and <END_SHACL>.",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_8a7a97cb1aa5a30e",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix qudt: <http://qudt.org/schema/qudt/> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix ex:   <http://example.org/shacl/> .\n\n# -----------------------------------------------------------------\n# Helper shape to check that an ice concentration value is > 0.1\n# (dimensionless, unit UNITLESS)\n# -----------------------------------------------------------------\nex:IceConcentrationValueShape\n    a sh:NodeShape ;\n    sh:targetObjectsOf nltl:iceConcentration ;\n    sh:property [\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minExclusive 0.1 ;\n        sh:message \"Ice concentration must exceed 0.1 (i.e., > 1/10) for the applicability of clause 4.2.3.\" ;\n    ] .\n\n# -----------------------------------------------------------------\n# Main shape that encodes the regulatory requirement of IMO‑119 / 4.2.3\n# -----------------------------------------------------------------\nex:SewageDischargeRequirementShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:message \"Ship does not satisfy the sewage‑discharge conditions of IMO‑119 §4.2.3.\" ;\n    \n    # -----------------------------------------------------------------\n    # SPARQL based conditional constraint:\n    #   If a ship is Category A or B, operates in ice concentration > 1/10,\n    #   for an extended period, and discharges sewage, then\n    #   - an approved sewage‑treatment plant must be used,\n    #   - the relevant MARPOL Annex IV certification must be in the\n    #     “Approved” evidence state,\n    #   - the Administration’s discharge approval must be “Approved”.\n    # -----------------------------------------------------------------\n    sh:condition [\n        a sh:SPARQLConstraint ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt/>\n            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>\n            PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n\n            SELECT $this (COUNT(*) AS ?violationCount) WHERE {\n                # Ship must be Category A or B\n                $this nltl:shipCategory ?cat .\n                FILTER(?cat = <https://w3id.org/nltl/vocab#polarShipCategoryA> ||\n                       ?cat = <https://w3id.org/nltl/vocab#polarShipCategoryB>)\n\n                # Ice concentration > 0.1\n                $this nltl:iceConcentration ?icQ .\n                ?icQ qudt:numericValue ?icVal .\n                FILTER(xsd:decimal(?icVal) > 0.1)\n\n                # Extended‑period operation = true\n                $this nltl:extendedPeriodOperation true .\n\n                # Sewage discharge occurs = true (the condition we are checking)\n                $this nltl:sewageDischargeOccurs true .\n\n                # ---- Now check the required evidences ----\n                # Approved sewage‑treatment plant used?\n                FILTER NOT EXISTS {\n                    $this nltl:approvedSewageTreatmentPlantUsed true .\n                }\n\n                # MARPOL Annex IV 9.1.1 / 9.2.1 certification status = Approved ?\n                FILTER NOT EXISTS {\n                    $this nltl:marpolAnnexIvRegulation9Point1Point1Or9Point2Point1CertificationStatus <https://w3id.org/nltl/vocab#evidenceStateApproved> .\n                }\n\n                # Administration discharge approval status = Approved ?\n                FILTER NOT EXISTS {\n                    $this nltl:administrationDischargeApprovalStatus <https://w3id.org/nltl/vocab#evidenceStateApproved> .\n                }\n            } GROUP BY $this\n            HAVING (COUNT(*) > 0)\n        \"\"\" ;\n        sh:message \"\"\"\n            A ship that is Category A or B, operating in ice concentration > 1/10 for an\n            extended period and discharging sewage must (1) use an approved sewage‑treatment\n            plant, (2) hold an “Approved” certification for MARPOL Annex IV reg 9.1.1/9.2.1,\n            and (3) have an “Approved” Administration discharge approval. One or more of these\n            evidences are missing.\n        \"\"\" ;\n    ] .\n\n# -----------------------------------------------------------------\n# Explicit property constraints (non‑conditional) to document the\n# expected datatypes / ranges for the involved properties.\n# -----------------------------------------------------------------\nex:ShipPropertyShapes\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    \n    # shipCategory must reference a polarShipCategoryValue\n    sh:property [\n        sh:path nltl:shipCategory ;\n        sh:class nltl:polarShipCategoryValue ;\n        sh:message \"shipCategory must reference a polar ship‑category value.\" ;\n    ] ;\n    \n    # iceConcentration links to a QuantityValue (already validated by the helper shape)\n    sh:property [\n        sh:path nltl:iceConcentration ;\n        sh:class <http://qudt.org/schema/qudt/QuantityValue> ;\n        sh:message \"iceConcentration must link to a QUDT QuantityValue.\" ;\n    ] ;\n    \n    # extendedPeriodOperation – boolean\n    sh:property [\n        sh:path nltl:extendedPeriodOperation ;\n        sh:datatype xsd:boolean ;\n        sh:message \"extendedPeriodOperation must be an xsd:boolean.\" ;\n    ] ;\n    \n    # sewageDischargeOccurs – boolean\n    sh:property [\n        sh:path nltl:sewageDischargeOccurs ;\n        sh:datatype xsd:boolean ;\n        sh:message \"sewageDischargeOccurs must be an xsd:boolean.\" ;\n    ] ;\n    \n    # approvedSewageTreatmentPlantUsed – boolean\n    sh:property [\n        sh:path nltl:approvedSewageTreatmentPlantUsed ;\n        sh:datatype xsd:boolean ;\n        sh:message \"approvedSewageTreatmentPlantUsed must be an xsd:boolean.\" ;\n    ] ;\n    \n    # marpolAnnexIvRegulation9Point1Point1Or9Point2Point1CertificationStatus – evidenceState\n    sh:property [\n        sh:path nltl:marpolAnnexIvRegulation9Point1Point1Or9Point2Point1CertificationStatus ;\n        sh:class nltl:evidenceState ;\n        sh:message \"Certification status must be an evidenceState individual.\" ;\n    ] ;\n    \n    # administrationDischargeApprovalStatus – evidenceState\n    sh:property [\n        sh:path nltl:administrationDischargeApprovalStatus ;\n        sh:class nltl:evidenceState ;\n        sh:message \"Administration approval status must be an evidenceState individual.\" ;\n    ] .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 27545,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 26880,
+        "input_tokens_per_turn": [
+          27545
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 3193,
+      "output_tokens_details": {
+        "reasoning_tokens": 1604,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          3193
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 30738
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 17.957969417009735,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 27471,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 44495,
+    "input_plus_output_lower_bound": 43471,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 95792,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 27545,
+    "actual_input_minus_content_tokens": 74
+  }
+}

@@ -1,0 +1,114 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+
+# -----------------------------------------------------------------
+# Shape for the requirement TRF‑074 (Clause 6.5)
+# -----------------------------------------------------------------
+ex:TRF074Shape
+    a sh:NodeShape ;
+    sh:targetClass ex:ship ;
+    sh:label "TRF‑074 – Conditional ice‑class design based on propeller sub‑mersion depth" ;
+    sh:message "If the propeller top is shallower than the required sub‑mersion depth while in ballast, the propulsion system must be designed for ice class IA (applicable to ships whose ice class is IB or IC)." ;
+    
+    # The ship must declare its ice class
+    ex:IceClassPresence
+        a sh:PropertyShape ;
+        sh:path ex:iceClass ;
+        sh:class ex:iceClassValue ;
+        sh:minCount 1 ;
+        sh:message "Ice class must be provided for the ship." ;
+        sh:name "Ice class" .
+
+    # The ship must provide a ballast‑condition propeller top depth quantity
+    ex:BallastDepthPresence
+        a sh:PropertyShape ;
+        sh:path ex:ballastConditionPropellerTopDepth ;
+        sh:class qudt:QuantityValue ;
+        sh:minCount 1 ;
+        sh:node ex:QuantityShape ;
+        sh:message "Ballast‑condition propeller top depth (quantity) is required." ;
+        sh:name "Ballast condition propeller top depth" .
+
+    # The ship must provide the required sub‑mersion depth (hi) quantity
+    ex:RequiredDepthPresence
+        a sh:PropertyShape ;
+        sh:path ex:requiredPropellerSubmersionDepthHi ;
+        sh:class qudt:QuantityValue ;
+        sh:minCount 1 ;
+        sh:node ex:QuantityShape ;
+        sh:message "Required propeller sub‑mersion depth (hi) is required." ;
+        sh:name "Required propeller sub‑mersion depth hi" .
+
+    # The ship may provide the designed ice class for its propulsion system
+    ex:PropulsionIceClassPresence
+        a sh:PropertyShape ;
+        sh:path ex:propulsionSystemDesignedForIceClass ;
+        sh:class ex:iceClassValue ;
+        sh:maxCount 1 ;
+        sh:message "Propulsion system designed for ice class (if present) must be an ice‑class value." ;
+        sh:name "Propulsion system designed for ice class" .
+
+    # -----------------------------------------------------------------
+    # SPARQL constraint that implements the conditional requirement
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Propeller top depth is insufficient for ballast condition; propulsion system must be designed for ice class IA (applicable to IB or IC ships)." ;
+        sh:select """
+            PREFIX ex: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            PREFIX unit: <http://qudt.org/vocab/unit/>
+
+            SELECT $this
+            WHERE {
+                # Ship must be of ice class IB or IC
+                $this ex:iceClass ?ic .
+                FILTER ( ?ic = ex:iceClassIb || ?ic = ex:iceClassIc ) .
+
+                # Retrieve ballast‑condition propeller top depth quantity
+                $this ex:ballastConditionPropellerTopDepth ?balDepthQV .
+                ?balDepthQV qudt:numericValue ?balDepthVal .
+                ?balDepthQV qudt:unit unit:M .
+
+                # Retrieve required sub‑mersion depth (hi) quantity
+                $this ex:requiredPropellerSubmersionDepthHi ?reqDepthQV .
+                ?reqDepthQV qudt:numericValue ?reqDepthVal .
+                ?reqDepthQV qudt:unit unit:M .
+
+                # If the actual depth is less than the required depth …
+                FILTER ( ?balDepthVal < ?reqDepthVal ) .
+
+                # … then the propulsion system must be designed for ice class IA
+                OPTIONAL { $this ex:propulsionSystemDesignedForIceClass ?designedIceClass . }
+                FILTER ( !BOUND(?designedIceClass) || ?designedIceClass != ex:iceClassIa )
+            }
+        """ ;
+    ] .
+
+# -----------------------------------------------------------------
+# Re‑usable shape for a QuantityValue (numeric value with unit)
+# -----------------------------------------------------------------
+ex:QuantityShape
+    a sh:NodeShape ;
+    sh:targetClass qudt:QuantityValue ;
+    sh:property [
+        a sh:PropertyShape ;
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "A numeric value (decimal) is required for the quantity." ;
+    ] ;
+    sh:property [
+        a sh:PropertyShape ;
+        sh:path qudt:unit ;
+        sh:class unit:M ;          # the only unit used in this requirement is metres
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "The unit must be metres (m)." ;
+    ] .

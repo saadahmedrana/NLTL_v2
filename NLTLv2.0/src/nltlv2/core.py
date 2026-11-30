@@ -22,7 +22,7 @@ class Project:
  def config(self,relative):
   c=load(self.path(relative))
   if c['method'] not in ['NLTL','Single-shot','offline','evaluation']:raise ValueError('Unsupported active method')
-  if not 1<=c.get('maximum_candidate_attempts',1)<=6:raise ValueError('Attempt limit must be 1..6')
+  if not 1<=c.get('maximum_candidate_attempts',1)<=(10 if c.get('workflow')=='iterative_v1' else 6):raise ValueError('Attempt limit must be 1..6')
   if c.get('fresh_regeneration') or c.get('seed_candidate'):raise ValueError('REGENERATION_OR_LEGACY_SEEDED_MODE_FORBIDDEN')
   if c['method']=='Single-shot' and (c.get('maximum_candidate_attempts')!=1 or c.get('semantic_review')):raise ValueError('Single-shot is exactly one call without review')
   if c['method']=='NLTL' and c.get('semantic_review') is not True:raise ValueError('NLTL_REQUIRES_SOURCE_GROUNDED_REVIEW')

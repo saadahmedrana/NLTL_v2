@@ -1,0 +1,9 @@
+from pathlib import Path
+import json,copy
+W=Path(__file__).resolve().parent;p=W/'project/schema/representation_bindings.json';b=json.loads(p.read_text());r=b['requirements']['TRF-062'];before=copy.deepcopy(r);assert set(r['owners'].values())=={'propellerBlade'}
+for key in r['owners']:r['owners'][key]='ship'
+r['target_owner']='ship';p.write_text(json.dumps(b,indent=2)+'\n')
+basis='TRAFICOM 4.8 describes the minimum propeller-tip/hull clearance, explicitly including the stern frame. The two existing scalar predicates are the supplied whole-vessel minimum-clearance design measurement and its provided reference at the ship record. No per-blade RDF population is required to store that declared minimum metric; a separate sternFrame context node does not make it the measured quantity owner. This is an explicit aggregate measurement representation, not an inference of any missing individual distance, propeller identity, inventory completeness, reference authenticity or hard interpretation of the source modal should. No clearance value, threshold or inequality is added to metadata.'
+x=dict(requirement_id='TRF-062',source_clause='TRAFICOM 4.8 and cited 4.2.1',kind='EXPLICIT_WHOLE_VESSEL_MINIMUM_CLEARANCE_RECORD',basis=basis,before=before,after=r,evaluation_values_or_expected_labels_used=False)
+(W/'CLEARANCE_RECORD_RESOLUTION.json').write_text(json.dumps(x,indent=2)+'\n');p=W/'MAPPING_RESOLUTION_LEDGER.json';l=json.loads(p.read_text());l['changes'].append(x);l['roles']['TRF-062']=basis;p.write_text(json.dumps(l,indent=2)+'\n')
+s=(W/'assess_final.py').read_text().replace("  for rid,raw in sorted(s.requirements.items()):", "  for rid,raw in sorted(s.requirements.items()):\n   if rid!='TRF-062':continue").replace("W/'RESOLVED_READINESS_FINAL.json'", "W/'CLEARANCE_READINESS.json'");(W/'assess_clearance.py').write_text(s)

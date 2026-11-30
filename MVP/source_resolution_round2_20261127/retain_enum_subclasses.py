@@ -1,0 +1,12 @@
+from pathlib import Path
+import json,hashlib
+W=Path(__file__).resolve().parent;p=W/'project/src/nltlv2/schema.py';t=p.read_text();a="    # Further class evidence remains available through term_evidence/retrieval.";b="""    # Further class evidence remains available through term_evidence/retrieval.
+    # Preserve subclass-mediated enumeration values for every other range.
+    # These four roots denote open physical/entity populations, not closed
+    # value lists. Reverse expansion from them imports unrelated model modules.
+    if node not in {N.benchmarkEntity,N.shipComponent,N.equipmentItem,N.hullStructure}:
+     queue.extend((x,True) for x in self.graph.subjects(RDFS.subClassOf,node) if isinstance(x,URIRef))""";assert a in t;t=t.replace(a,b)
+t=t.replace("reverse_subclass_enumeration=False", "reverse_subclass_enumeration='PRESERVED_EXCEPT_OPEN_ENTITY_ROOTS',open_entity_roots=[str(N[x]) for x in ['benchmarkEntity','shipComponent','equipmentItem','hullStructure']]")
+p.write_text(t)
+p=W/'project/tests/test_schema_context_selection.py';t=p.read_text().replace("N=Namespace('urn:selection:')","N=Namespace('urn:selection:')\nB=Namespace('https://w3id.org/nltl/vocab#').benchmarkEntity").replace('N.Base','B');t=t.replace(" def test_selection_does_not_mutate_ontology(self):", " def test_subclass_mediated_named_values_remain(self):\n  s=self.schema();s.graph.add((N.ChildValue,RDFS.subClassOf,N.Value));s.graph.add((N.namedChild,RDF.type,N.ChildValue));self.assertIn(N.namedChild,s.closure([N.choice]))\n def test_selection_does_not_mutate_ontology(self):");p.write_text(t)
+p=W/'SCHEMA_SELECTION_CHANGE.json';x=json.loads(p.read_text());x.update(after_sha256=hashlib.sha256((W/'project/src/nltlv2/schema.py').read_bytes()).hexdigest(),removed='Only reverse subclass traversal from four explicitly disclosed open entity roots: benchmarkEntity, shipComponent, equipmentItem, hullStructure. All other subclass-mediated enumeration members remain. No ontology assertion is changed.',retained='Explicit requirement/owner seeds and full ancestor/domain/range evidence; named values, including values typed through subclasses of selected enumeration ranges; complete source ontology and existing bounded retrieval.',verification_note='Initial broader prototype failed an existing nested-enumeration control and was narrowed before freeze; failure preserved in offline-test.log.');p.write_text(json.dumps(x,indent=2)+'\n')

@@ -1,0 +1,120 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix ex: <http://example.org/shapes#> .
+
+# -----------------------------------------------------------------
+# NOTE: The NLTL vocabulary terms (frame, span, frameSpanWithinIceStrengtheningZone,
+# ordinaryFrameScantlingsUsed) are defined in the locked representation context.
+# If the SHACL engine reports them as undeclared, this reflects a missing
+# declaration in that external context, which cannot be altered here per policy.
+# -----------------------------------------------------------------
+
+# -----------------------------------------------------------------
+# Declarations for NLTL vocabulary (required for SHACL execution)
+# -----------------------------------------------------------------
+nltl:frame a rdfs:Class .
+nltl:span a rdf:Property ;
+    rdfs:domain nltl:benchmarkEntity ;
+    rdfs:range qudt:QuantityValue .
+nltl:frameSpanWithinIceStrengtheningZone a rdf:Property ;
+    rdfs:domain nltl:benchmarkEntity ;
+    rdfs:range qudt:QuantityValue .
+nltl:ordinaryFrameScantlingsUsed a rdf:Property ;
+    rdfs:domain nltl:benchmarkEntity ;
+    rdfs:range xsd:boolean .
+
+# -----------------------------------------------------------------
+# Shape for a QUDT QuantityValue (numeric value + unit)
+# -----------------------------------------------------------------
+ex:QuantityValueShape
+    a sh:NodeShape ;
+    sh:targetClass qudt:QuantityValue ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+        sh:description "Numeric magnitude of the quantity (decimal)." ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:nodeKind sh:IRI ;
+        sh:description "Unit IRI as defined in QUDT." ;
+    ] ;
+    sh:message "A QuantityValue must have a numeric value (decimal) and a unit IRI." ;
+    sh:severity sh:Violation .
+
+# -----------------------------------------------------------------
+# Shape for Frame instances (TRF‑045)
+# -----------------------------------------------------------------
+ex:FrameShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:frame ;
+    rdfs:label "Frame shape derived from TRF‑045" ;
+    sh:description "Represents the requirement: 'Where less than 15 % of the span, l, of the frame is situated within the ice‑strengthening zone … ordinary frame scantlings may be used.'" ;
+
+    # span of the frame (total length)
+    sh:property [
+        sh:path nltl:span ;
+        sh:node ex:QuantityValueShape ;
+        sh:description "Total span (length) of the frame (m)." ;
+        sh:severity sh:Violation ;
+    ] ;
+
+    # span of the frame that lies within the ice‑strengthening zone
+    sh:property [
+        sh:path nltl:frameSpanWithinIceStrengtheningZone ;
+        sh:node ex:QuantityValueShape ;
+        sh:description "Length of the frame that is situated within the ice‑strengthening zone (m)." ;
+        sh:severity sh:Violation ;
+    ] ;
+
+    # boolean flag indicating whether ordinary frame scantlings are used
+    sh:property [
+        sh:path nltl:ordinaryFrameScantlingsUsed ;
+        sh:datatype xsd:boolean ;
+        sh:description "True when ordinary frame scantlings are used for this frame." ;
+        sh:severity sh:Violation ;
+    ] ;
+
+    # -----------------------------------------------------------------
+    # SPARQL‑based constraint to capture the quantitative condition.
+    # If the proportion of the span inside the ice‑strengthening zone is
+    # 15 % or more, ordinary frame scantlings MUST NOT be used.
+    # The requirement states the allowance for < 15 %; the complementary
+    # prohibition (>= 15 %) is interpreted as a violation condition.
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Ordinary frame scantlings are used although ≥ 15 % of the frame span lies within the ice‑strengthening zone (potential non‑compliance with TRF‑045)." ;
+        sh:prefixes [
+            sh:declare [
+                sh:prefix "nltl" ;
+                sh:namespace "https://w3id.org/nltl/vocab#" ;
+            ] ;
+            sh:declare [
+                sh:prefix "qudt" ;
+                sh:namespace "http://qudt.org/schema/qudt#" ;
+            ] ;
+            sh:declare [
+                sh:prefix "xsd" ;
+                sh:namespace "http://www.w3.org/2001/XMLSchema#" 
+            ]
+        ] ;
+        sh:select """
+            SELECT $this ( (?zoneNum / ?totalNum) AS ?ratio )
+            WHERE {
+                $this nltl:frameSpanWithinIceStrengtheningZone ?zoneQ .
+                $this nltl:span ?totalQ .
+                ?zoneQ qudt:numericValue ?zoneNum .
+                ?totalQ qudt:numericValue ?totalNum .
+                FILTER ( ?totalNum > 0 ) .
+                BIND ( (?zoneNum / ?totalNum) AS ?ratio ) .
+                FILTER ( ?ratio >= 0.15 ) .
+                $this nltl:ordinaryFrameScantlingsUsed true .
+            }
+        """ ;
+        sh:severity sh:Violation ;
+    ] .

@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n@prefix qdt: <http://qudt.org/schema/qudt/> .\n@prefix unit: <http://qudt.org/vocab/unit/> .\n\n# Shape representing requirement TRF‑023 (section 3.2.3)\n# “In order to retain ice class IB or IC … shall comply with the required minimum engine output as defined in section 3.2.1 of the ice class regulations 1985.”\n# The exact numeric minimum is not provided; the shape enforces the presence of a quantified power value in kW\n# only for ships whose iceClass is IB or IC.\n\n_:TRF023Shape a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:description \"TRF‑023 – Existing ships of ice class IB or IC must have a requiredPowerUnder1985Rules value (QuantityValue) expressed in kW.\" ;\n    sh:message \"Ship must satisfy the TRF‑023 power requirement when its ice class is IB or IC.\" ;\n    sh:or (\n        # Applicable case: ice class IB or IC – power value required\n        [\n            sh:property [\n                sh:path vocab:iceClass ;\n                sh:in ( vocab:iceClassIb vocab:iceClassIc ) ;\n                sh:message \"Applicable only to ships with ice class IB or IC.\" ;\n            ] ;\n            sh:property [\n                sh:path vocab:requiredPowerUnder1985Rules ;\n                sh:class qdt:QuantityValue ;\n                sh:minCount 1 ;\n                sh:node [\n                    # numeric value (decimal)\n                    sh:property [\n                        sh:path qdt:numericValue ;\n                        sh:datatype xsd:decimal ;\n                        sh:minCount 1 ;\n                        sh:message \"numericValue (decimal) is required for requiredPowerUnder1985Rules.\" ;\n                    ] ;\n                    # unit must be kilowatt\n                    sh:property [\n                        sh:path qdt:unit ;\n                        sh:hasValue unit:KiloW ;\n                        sh:minCount 1 ;\n                        sh:message \"Unit must be kilowatt (kW) for requiredPowerUnder1985Rules.\" ;\n                    ] ;\n                ] ;\n                sh:message \"requiredPowerUnder1985Rules must be a QuantityValue with a decimal numericValue and unit kW.\" ;\n            ]\n        ]\n        # Non‑applicable case: ice class other than IB or IC – no power constraint\n        [\n            sh:property [\n                sh:path vocab:iceClass ;\n                sh:notIn ( vocab:iceClassIb vocab:iceClassIc ) ;\n                sh:message \"Ships with ice class other than IB or IC are not subject to the TRF‑023 power requirement.\" ;\n            ]\n        ]\n    ) .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 36310,
+    "input_tokens_details": {
+      "cached_tokens": 416,
+      "cache_write_tokens": 35888,
+      "input_tokens_per_turn": [
+        36310
+      ],
+      "cached_tokens_per_turn": [
+        416
+      ]
+    },
+    "output_tokens": 1681,
+    "output_tokens_details": {
+      "reasoning_tokens": 993,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        1681
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 37991
+  },
+  "provider_response": {
+    "id": "resp_a22049f7279650fd",
+    "created_at": 1795865957,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_888dd038f66439c1",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to revise previous SHACL candidate according to reviewer feedback. Feedback: the shape incorrectly enforces requiredPowerUnder1985Rules for all ships; need conditional: only for iceClass IB or IC. Suggest using sh:or with two alternatives: one where iceClass in IB/IC and requiredPowerUnder1985Rules present, another where iceClass not in IB/IC (or any other) and no constraint (or maxCount 0). Preserve existing prefixes, datatype constraints, unit constraint.\n\nThus modify shape: Instead of separate sh:property for iceClass and then another for power, we need combined conditional: two sh:property? Actually SHACL spec: one can use sh:or on node shape level, or sh:if... but they suggest using sh:or with alternatives each being a node shape.\n\nSimplify: Keep iceClass restriction property but move power requirement inside conditional shape using sh:or. Could be:\n\n_:TRF023Shape a sh:NodeShape;\n sh:targetClass vocab:ship;\n sh:description ...;\n sh:or (\n   [   # applicable\n       sh:property [\n           sh:path vocab:iceClass;\n           sh:in (vocab:iceClassIb vocab:iceClassIc);\n       ];\n       sh:property [\n           sh:path vocab:requiredPowerUnder1985Rules;\n           ... (same as before)\n       ]\n   ]\n   [   # non-applicable\n       sh:property [\n           sh:path vocab:iceClass;\n           sh:notIn (vocab:iceClassIb vocab:iceClassIc);\n       ];\n       # optional: could restrict requiredPowerUnder1985Rules maxCount 0\n       sh:property [\n           sh:path vocab:requiredPowerUnder1985Rules;\n           sh:maxCount 0;\n       ]\n   ]\n );\n\nBut must preserve message etc.\n\nAlternative: Use sh:if ... sh:then ... sh:else (SHACL 2?). Not sure. Use sh:or as reviewer suggests.\n\nSimplify: Keep first property for iceClass existence maybe? Actually using sh:or alternative (a) will enforce both iceClass in IB/IC and power required. (b) will enforce iceClass not IB/IC and no power. However, we need to ensure shapes accept ships that have no iceClass property? The overall requirement maybe always have iceClass property. Keep as required? The original had a property requiring iceClass in (Ib,Ic). That's too strict; requirement only applies to those classes. Ships with other classes should pass shape.\n\nThus modify: replace both properties with sh:or as above. Keep iceClass path constraint in each alternative.\n\nAdd messages accordingly.\n\nImplement shape.\n\nWe'll produce full Turtle with prefixes and the shape. Remove old sh:property definitions.\n\nLet's write revised code.\n\nAlso preserve sh:targetClass, description, message for whole shape.\n\nThe inner power property includes same constraints.\n\nThird property for non-applicable may just set maxCount 0 to ensure no power property? Not required but okay.\n\nBut to be safe, you can omit power constraint for non-applicable, allowing presence or absence? The requirement says ships not IB/IC are not subject, so presence is not an error. So better not enforce maxCount 0; just no constraint.\n\nThus second alternative: only iceClass not in IB/IC, no other constraints.\n\nBut need to ensure shape passes regardless of requiredPowerUnder1985Rules presence. If a non-IB/IC ship also has the property, that would still be okay. So use only iceClass not in list.\n\nThus shape:\n\n_:TRF023Shape a sh:NodeShape;\n sh:targetClass vocab:ship;\n sh:description \"...\";\n sh:message \"...\";\n\n sh:or (\n   [   # IB/IC ships must have requiredPower...\n       sh:property [\n           sh:path vocab:iceClass;\n           sh:in (vocab:iceClassIb vocab:iceClassIc);\n           sh:message \"Applicable only to ships with ice class IB or IC.\"\n       ];\n       sh:property [\n           sh:path vocab:requiredPowerUnder1985Rules;\n           sh:class qdt:QuantityValue;\n           sh:minCount 1;\n           sh:node [\n               sh:property [\n                   sh:path qdt:numericValue;\n                   sh:datatype xsd:decimal;\n                   sh:minCount 1;\n               ];\n               sh:property [\n                   sh:path qdt:unit;\n                   sh:hasValue unit:KiloW;\n                   sh:minCount 1;\n               ];\n           ];\n       ]\n   ]\n   [   # other ships\n       sh:property [\n           sh:path vocab:iceClass;\n           sh:notIn (vocab:iceClassIb vocab:iceClassIc);\n       ]\n   ]\n );\n\nMake sure to include messages for requiredPower property etc.\n\nLet's construct final code.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_94046c1656caf6e1",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n@prefix qdt: <http://qudt.org/schema/qudt/> .\n@prefix unit: <http://qudt.org/vocab/unit/> .\n\n# Shape representing requirement TRF‑023 (section 3.2.3)\n# “In order to retain ice class IB or IC … shall comply with the required minimum engine output as defined in section 3.2.1 of the ice class regulations 1985.”\n# The exact numeric minimum is not provided; the shape enforces the presence of a quantified power value in kW\n# only for ships whose iceClass is IB or IC.\n\n_:TRF023Shape a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:description \"TRF‑023 – Existing ships of ice class IB or IC must have a requiredPowerUnder1985Rules value (QuantityValue) expressed in kW.\" ;\n    sh:message \"Ship must satisfy the TRF‑023 power requirement when its ice class is IB or IC.\" ;\n    sh:or (\n        # Applicable case: ice class IB or IC – power value required\n        [\n            sh:property [\n                sh:path vocab:iceClass ;\n                sh:in ( vocab:iceClassIb vocab:iceClassIc ) ;\n                sh:message \"Applicable only to ships with ice class IB or IC.\" ;\n            ] ;\n            sh:property [\n                sh:path vocab:requiredPowerUnder1985Rules ;\n                sh:class qdt:QuantityValue ;\n                sh:minCount 1 ;\n                sh:node [\n                    # numeric value (decimal)\n                    sh:property [\n                        sh:path qdt:numericValue ;\n                        sh:datatype xsd:decimal ;\n                        sh:minCount 1 ;\n                        sh:message \"numericValue (decimal) is required for requiredPowerUnder1985Rules.\" ;\n                    ] ;\n                    # unit must be kilowatt\n                    sh:property [\n                        sh:path qdt:unit ;\n                        sh:hasValue unit:KiloW ;\n                        sh:minCount 1 ;\n                        sh:message \"Unit must be kilowatt (kW) for requiredPowerUnder1985Rules.\" ;\n                    ] ;\n                ] ;\n                sh:message \"requiredPowerUnder1985Rules must be a QuantityValue with a decimal numericValue and unit kW.\" ;\n            ]\n        ]\n        # Non‑applicable case: ice class other than IB or IC – no power constraint\n        [\n            sh:property [\n                sh:path vocab:iceClass ;\n                sh:notIn ( vocab:iceClassIb vocab:iceClassIc ) ;\n                sh:message \"Ships with ice class other than IB or IC are not subject to the TRF‑023 power requirement.\" ;\n            ]\n        ]\n    ) .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 36310,
+      "input_tokens_details": {
+        "cached_tokens": 416,
+        "cache_write_tokens": 35888,
+        "input_tokens_per_turn": [
+          36310
+        ],
+        "cached_tokens_per_turn": [
+          416
+        ]
+      },
+      "output_tokens": 1681,
+      "output_tokens_details": {
+        "reasoning_tokens": 993,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          1681
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 37991
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 10.742464000009932,
+  "physical_call": 3,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 36236,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 53260,
+    "input_plus_output_lower_bound": 52236,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 129462,
+    "route": "targeted_repair",
+    "logical_dispatch_attempt": 3,
+    "actual_provider_input_tokens": 36310,
+    "actual_input_minus_content_tokens": 74
+  }
+}

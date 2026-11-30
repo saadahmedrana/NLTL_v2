@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n@prefix ex:   <http://example.org/shapes#> .\n\nex:FrameWebThicknessShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:hullStructure ;\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Frame web thickness must be at least the maximum of (h_w·√σ_y)/C, ½·(t – t_c) and 9 mm as required by TRF‑051 §4.4.4.2.\" ;\n        sh:select \"\"\"PREFIX sh:   <http://www.w3.org/ns/shacl#>\nPREFIX nltl: <https://w3id.org/nltl/vocab#>\nPREFIX qudt: <http://qudt.org/schema/qudt#>\nPREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>\n\nSELECT ?this WHERE {\n    # Actual frame web thickness\n    ?this nltl:frameWebThickness ?fwQV .\n    ?fwQV qudt:numericValue ?fwVal .\n    ?fwQV qudt:unit <http://qudt.org/vocab/unit/MilliM> .\n\n    # Adjacent frame height (h_w)\n    OPTIONAL {\n        ?this nltl:adjacentFrameHeight ?hwQV .\n        ?hwQV qudt:numericValue ?hwVal .\n        ?hwQV qudt:unit <http://qudt.org/vocab/unit/MilliM> .\n    }\n\n    # Yield strength (σ_y)\n    OPTIONAL {\n        ?this nltl:yieldStrength ?ysQV .\n        ?ysQV qudt:numericValue ?ysVal .\n        ?ysQV qudt:unit <http://qudt.org/vocab/unit/MegaPA> .\n    }\n\n    # Frame profile type (to select constant C)\n    OPTIONAL {\n        ?this nltl:frameProfileType ?ptype .\n    }\n\n    # Net shell‑plating thickness (t – t_c)\n    OPTIONAL {\n        ?this nltl:netShellPlatingThickness ?netQV .\n        ?netQV qudt:numericValue ?netVal .\n        ?netQV qudt:unit <http://qudt.org/vocab/unit/MilliM> .\n    }\n\n    # --------------------------------------------------------------\n    # Compute each candidate for the required minimum thickness\n    BIND(\n        IF( BOUND(?hwVal) && BOUND(?ysVal),\n            ( ?hwVal * pow(?ysVal, 0.5) ) /\n                IF( ?ptype = nltl:profileSection,\n                    805.0,\n                    IF( ?ptype = nltl:flatBarSection, 282.0, 805.0 )\n                ),\n            0\n        ) AS ?candidate1\n    )\n    BIND( IF( BOUND(?netVal), ?netVal/2.0, 0 ) AS ?candidate2 )\n    BIND( 9.0 AS ?candidate3 )\n    BIND(\n        IF( ?candidate1 > ?candidate2 && ?candidate1 > ?candidate3,\n            ?candidate1,\n            IF( ?candidate2 > ?candidate3, ?candidate2, ?candidate3 )\n        ) AS ?requiredMin\n    )\n    # Violation if the recorded web thickness is less than the required minimum\n    FILTER( ?fwVal < ?requiredMin )\n}\"\"\" ;\n    ] .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 40506,
+    "input_tokens_details": {
+      "cached_tokens": 416,
+      "cache_write_tokens": 40080,
+      "input_tokens_per_turn": [
+        40506
+      ],
+      "cached_tokens_per_turn": [
+        416
+      ]
+    },
+    "output_tokens": 2144,
+    "output_tokens_details": {
+      "reasoning_tokens": 1335,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        2144
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 42650
+  },
+  "provider_response": {
+    "id": "resp_96ad9c236eeafc9a",
+    "created_at": 1795869123,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_bbe486f7b6a56db4",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to revise previous_candidate SHACL based on reviewer feedback: remove leading whitespace before SELECT line. In current shape, the sh:select string starts with newline and spaces then \"SELECT\". The feedback says leading spaces cause error. So we need to adjust. Ensure no leading whitespace before SELECT. Possibly also remove leading newline? The string can start directly with PREFIX lines then a blank line then SELECT? The requirement: first non-comment token after optional PREFIX declarations is SELECT. Typically prefix lines then blank line, then SELECT is okay. There might be newline at start of string causing whitespace before PREFIX? Actually they said optional PREFIX declarations; after them there should be SELECT, not extra whitespace. Starting newline before PREFIX may be okay? But they said query string starts with a newline and spaces before SELECT keyword. Since there are PREFIX lines, then newline, then SELECT. But the error shows that parser sees BIND unexpectedly, meaning maybe missing \"WHERE {\" before BIND? Actually after SELECT ?this WHERE { ... } BIND statements inside where clause is okay. The error points to line 45 column 17 BIND, meaning after where clause maybe they placed BIND after closing brace incorrectly. Let's check original query: It has SELECT ?this WHERE { ... many OPTIONAL ... BIND(... ) ... BIND(... ) ... FILTER ... } . They placed BIND inside the WHERE block, that's fine. So why parser sees BIND outside? Perhaps there is missing closing brace before BIND due to comments or mismatched braces. Let's count: SELECT ?this WHERE {   # Actual frame web thickness   ?this nltl:frameWebThickness ?fwQV .   ?fwQV qudt:numericValue ?fwVal .   ?fwQV qudt:unit <...> .   OPTIONAL { ... }   OPTIONAL { ... }   OPTIONAL { ... }   OPTIONAL { ... }   OPTIONAL { ... }   # --------------------------------------------------------------   # Compute each candidate for the required minimum thickness   BIND( ... )   BIND( ... )   BIND( 9.0 AS ?candidate3 )   BIND( IF( ... ) AS ?requiredMin )   FILTER( ?fwVal < ?requiredMin )   } . So braces seem okay.\n\nThe parser error might be due to leading whitespace before SELECT after the triple quotes? Actually sh:select uses a literal with triple quotes; they have a preceding newline and spaces before SELECT. The query may start with spaces before \"SELECT\", but that's allowed. However some parser may reject spaces before SELECT? Usually SPARQL allows whitespace before SELECT. The error says Expected SelectQuery, found 'BIND' at char 1815 line 45 col 17. That indicates parser didn't see SELECT at all, maybe due to missing closing of string? Wait, maybe the earlier part uses \"SELECT ?this WHERE {\" but there is an accidental stray character after the opening triple quotes causing the parser to ignore? Could be because there is a leading newline then spaces then SELECT but also there is a blank line after PREFIX declarations? That's fine.\n\nMaybe the real issue is that there is a comment line \"# Compute each candidate ...\" inside the WHERE clause; SPARQL spec allows comments starting with # but they must be after whitespace; that's okay. So why 'BIND' unexpected? Could be that the BIND expressions use IF with unbalanced parentheses causing parser to think SELECT clause ended earlier.\n\nCheck candidate1 BIND: BIND( IF( BOUND(?hwVal) && BOUND(?ysVal), ( ?hwVal * pow(?ysVal, 0.5) ) / IF( ?ptype = nltl:profileSection, 805.0, IF( ?ptype = nltl:flatBarSection, 282.0, 805.0 ) ), 0 ) AS ?candidate1 ) . The inner IF has parentheses. Looks okay.\n\nMaybe the parser doesn't support pow function; SPARQL 1.1 has pow? Yes, function pow is available as math:pow? Actually built-in functions include pow? I think it's pow(x, y) is not a standard SPARQL function; SPARQL 1.1 includes functions like pow? Actually SPARQL supports math:pow via the ARQ extension? Might not be allowed. If parser doesn't know pow, it may treat it as unknown function, but then still part of expression; not syntax error.\n\nThe error points at BIND after line 45, could be that they haven't closed the WHERE block earlier due to missing curly braces. Let's count braces inside OPTIONALs: Each OPTIONAL { ... } closed properly. At the end of OPTIONAL blocks, they have a comment line \"# --------------------------------------------------------------\". Then they start BIND lines still inside the main WHERE braces. That seems fine.\n\nBut the parser might not accept comments inside SELECT? It does.\n\nMaybe the issue is that the literal includes leading spaces before \"PREFIX sh:\" as well; they said query string starts with newline and spaces before \"SELECT\". But there is also spaces before \"PREFIX\". That's okay.\n\nSimplify: The feedback says just remove any leading spaces before SELECT, keep everything else unchanged. So we will rewrite the sh:select string beginning with PREFIX lines then a blank line then SELECT, ensuring no leading whitespace before SELECT. Remove leading newline at start of literal maybe.\n\nThus we produce revised SHACL shape where sh:select literal starts with \"PREFIX sh: ...\" on first line (no preceding newline). Ensure the triple quotes open and then immediate text.\n\nImplement:\n\nsh:select \"\"\"\\\nPREFIX sh:   <http://www.w3.org/ns/shacl#>\n...\nSELECT ?this WHERE {\n...\n}\n\"\"\" ; (the backslash to avoid newline? In Turtle, triple quoted string can start with newline but we want no whitespace before SELECT, but we can have PREFIX lines preceding SELECT. That's okay. The issue likely that there was blank line before SELECT after PREFIX lines; but they want SELECT to be directly after OPTIONAL? Actually they said first non-comment token after optional PREFIX declarations is SELECT. So after PREFIX lines, there should be SELECT with no blank line? Possibly the blank line counted as whitespace but okay. But they emphasize no leading whitespace before SELECT line; maybe there were spaces before SELECT on that line (indent). So we need to ensure SELECT line is not indented. So we will left-align SELECT (no spaces). Also BIND lines can be indented; okay.\n\nThus modify accordingly.\n\nReturn with <BEGIN_SHACL> and <END_SHACL> lines.\n\nLet's craft final code.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_b1bd60946fa4a9ef",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n@prefix ex:   <http://example.org/shapes#> .\n\nex:FrameWebThicknessShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:hullStructure ;\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Frame web thickness must be at least the maximum of (h_w·√σ_y)/C, ½·(t – t_c) and 9 mm as required by TRF‑051 §4.4.4.2.\" ;\n        sh:select \"\"\"PREFIX sh:   <http://www.w3.org/ns/shacl#>\nPREFIX nltl: <https://w3id.org/nltl/vocab#>\nPREFIX qudt: <http://qudt.org/schema/qudt#>\nPREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>\n\nSELECT ?this WHERE {\n    # Actual frame web thickness\n    ?this nltl:frameWebThickness ?fwQV .\n    ?fwQV qudt:numericValue ?fwVal .\n    ?fwQV qudt:unit <http://qudt.org/vocab/unit/MilliM> .\n\n    # Adjacent frame height (h_w)\n    OPTIONAL {\n        ?this nltl:adjacentFrameHeight ?hwQV .\n        ?hwQV qudt:numericValue ?hwVal .\n        ?hwQV qudt:unit <http://qudt.org/vocab/unit/MilliM> .\n    }\n\n    # Yield strength (σ_y)\n    OPTIONAL {\n        ?this nltl:yieldStrength ?ysQV .\n        ?ysQV qudt:numericValue ?ysVal .\n        ?ysQV qudt:unit <http://qudt.org/vocab/unit/MegaPA> .\n    }\n\n    # Frame profile type (to select constant C)\n    OPTIONAL {\n        ?this nltl:frameProfileType ?ptype .\n    }\n\n    # Net shell‑plating thickness (t – t_c)\n    OPTIONAL {\n        ?this nltl:netShellPlatingThickness ?netQV .\n        ?netQV qudt:numericValue ?netVal .\n        ?netQV qudt:unit <http://qudt.org/vocab/unit/MilliM> .\n    }\n\n    # --------------------------------------------------------------\n    # Compute each candidate for the required minimum thickness\n    BIND(\n        IF( BOUND(?hwVal) && BOUND(?ysVal),\n            ( ?hwVal * pow(?ysVal, 0.5) ) /\n                IF( ?ptype = nltl:profileSection,\n                    805.0,\n                    IF( ?ptype = nltl:flatBarSection, 282.0, 805.0 )\n                ),\n            0\n        ) AS ?candidate1\n    )\n    BIND( IF( BOUND(?netVal), ?netVal/2.0, 0 ) AS ?candidate2 )\n    BIND( 9.0 AS ?candidate3 )\n    BIND(\n        IF( ?candidate1 > ?candidate2 && ?candidate1 > ?candidate3,\n            ?candidate1,\n            IF( ?candidate2 > ?candidate3, ?candidate2, ?candidate3 )\n        ) AS ?requiredMin\n    )\n    # Violation if the recorded web thickness is less than the required minimum\n    FILTER( ?fwVal < ?requiredMin )\n}\"\"\" ;\n    ] .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 40506,
+      "input_tokens_details": {
+        "cached_tokens": 416,
+        "cache_write_tokens": 40080,
+        "input_tokens_per_turn": [
+          40506
+        ],
+        "cached_tokens_per_turn": [
+          416
+        ]
+      },
+      "output_tokens": 2144,
+      "output_tokens_details": {
+        "reasoning_tokens": 1335,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          2144
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 42650
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 13.471377707988722,
+  "physical_call": 13,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 40432,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 57456,
+    "input_plus_output_lower_bound": 56432,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 144556,
+    "route": "targeted_repair",
+    "logical_dispatch_attempt": 13,
+    "actual_provider_input_tokens": 40506,
+    "actual_input_minus_content_tokens": 74
+  }
+}

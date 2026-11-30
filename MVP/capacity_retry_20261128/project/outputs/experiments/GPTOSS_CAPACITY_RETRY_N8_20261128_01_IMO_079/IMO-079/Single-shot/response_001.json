@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix unit: <http://qudt.org/vocab/unit/> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n\n# -----------------------------------------------------------------\n# Shape ensuring that any ship has the required quantitative data\n# -----------------------------------------------------------------\nnltl:ShipShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    # available emergency rations (quantity)\n    sh:property [\n        a sh:PropertyShape ;\n        sh:path nltl:availableEmergencyRationPerson ;\n        sh:minCount 1 ;\n        sh:node nltl:QuantityValueShape ;\n    ] ;\n    # maximum expected rescue time (quantity)\n    sh:property [\n        a sh:PropertyShape ;\n        sh:path nltl:maximumExpectedRescueTime ;\n        sh:minCount 1 ;\n        sh:node nltl:QuantityValueShape ;\n    ] ;\n    # number of persons on board (integer)\n    sh:property [\n        a sh:PropertyShape ;\n        sh:path nltl:personsOnBoard ;\n        sh:datatype xsd:integer ;\n        sh:minCount 1 ;\n    ] .\n\n# -----------------------------------------------------------------\n# Generic QuantityValue shape – numeric value + unit (day)\n# -----------------------------------------------------------------\nnltl:QuantityValueShape\n    a sh:NodeShape ;\n    sh:property [\n        a sh:PropertyShape ;\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minCount 1 ;\n    ] ;\n    sh:property [\n        a sh:PropertyShape ;\n        sh:path qudt:unit ;\n        sh:hasValue unit:DAY ;\n        sh:minCount 1 ;\n    ] .\n\n# -----------------------------------------------------------------\n# SPARQL constraint that validates adequacy of emergency rations\n# -----------------------------------------------------------------\nnltl:EmergencyRationAdequacyShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Emergency rations are insufficient for the maximum expected rescue time multiplied by the number of persons on board.\" ;\n        sh:select \"\"\"\n            SELECT $this\n            WHERE {\n                $this nltl:availableEmergencyRationPerson ?ration .\n                ?ration qudt:numericValue ?rationVal .\n                ?ration qudt:unit unit:DAY .\n\n                $this nltl:maximumExpectedRescueTime ?max .\n                ?max qudt:numericValue ?maxVal .\n                ?max qudt:unit unit:DAY .\n\n                $this nltl:personsOnBoard ?pob .\n\n                FILTER ( ?rationVal < ( ?maxVal * ?pob ) )\n            }\n        \"\"\" ;\n    ] .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 20159,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 19488,
+      "input_tokens_per_turn": [
+        20159
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 2586,
+    "output_tokens_details": {
+      "reasoning_tokens": 1936,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        2586
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 22745
+  },
+  "provider_response": {
+    "id": "resp_8ea98bfd443cccf4",
+    "created_at": 1795860616,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_8b00b909b6d8c132",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to produce a SHACL shape graph that implements the supplied regulatory source using the supplied ontology and representation mappings.\n\nWe have a requirement: \"Adequate emergency rations shall be provided, for the maximum expected time of rescue.\" This is clause 8.3.3.4. The schema_terms include availableEmergencyRationPerson (quantity property) with unit DAY, maximumExpectedRescueTime also quantity property (days), and personsOnBoard (datatype property). The termOwners map them to ship owner.\n\nWe need to create SHACL shapes that enforce that a ship (benchmarkEntity?) has available emergency ration quantity sufficient for maximum expected rescue time (or maybe that available emergency ration person days >= maximum expected rescue time * persons on board?). The source text: \"adequate emergency rations shall be provided, for the maximum expected time of rescue.\" Usually that means total rations per person for duration equal to max expected rescue time. So we need a shape that calculates that availableEmergencyRationPerson (in days) should be at least maximumExpectedRescueTime * personsOnBoard? But we cannot compute multiplication in SHACL directly (unless using SHACL-SPARQL). We need to represent constraints using SHACL mechanisms. Use sh:property with sh:path to the property, sh:datatype, sh:minCount, sh:maxCount maybe. For quantity, we need to use QUDT quantity representation: each quantity is a node with numericValue (decimal) and unit. The shape could require that the numericValue for availableEmergencyRationPerson is >= (maximumExpectedRescueTime numericValue) * personsOnBoard ? But personsOnBoard is integer, not quantity.\n\nGiven guidelines: Use quantityEncoding.numeric_predicate and unit_predicate. So shapes for quantity properties should ensure that the node conforms to QUDT QuantityValue pattern: has numericValue and unit (unit must be day). Also we need to link shape target to ship class: targetClass https://w3id.org/nltl/vocab#ship (owner). The termOwners says availableEmergencyRationPerson owner is ship, same for maximumExpectedRescueTime and personsOnBoard.\n\nThus shapes:\n\n- sh:targetClass ship (or benchmarkEntity?). Since property domain is benchmarkEntity, but owner mapping says ship. We'll target ship.\n\n- For availableEmergencyRationPerson: property shape targeting nodes where property exists? Actually we may require that for any ship, there is an availableEmergencyRationPerson value that is a QuantityValue node with unit day. Also we may want to ensure that the numericValue is >= maximumExpectedRescueTime * personsOnBoard. That could be expressed using sh:constraintComponent sh:SPARQLConstraint.\n\nDefine a SPARQLConstraint that selects ?ship, gets ?ration ?maxTime ?pob, extracts numeric values, computes product, compare.\n\nWe need prefix declarations: sh, rdf, rdfs, xsd, qudt, nltl.\n\nDefine shapes: nltl:AvailableEmergencyRationShape a sh:NodeShape; sh:targetClass nltl:ship; sh:property [ sh:path nltl:availableEmergencyRationPerson; sh:node nltl:QuantityValueShape ].\n\nDefine nltl:QuantityValueShape node shape for QUDT QuantityValue with constraints: sh:property for numericValue is xsd:decimal; sh:property for unit is qudt:unit with allowed values DAY.\n\nDefine MaxRescueTimeShape similarly.\n\nThen a SHACL-SPARQL shape ensuring adequacy: perhaps a shape (nltl:EmergencyRationAdequacyShape) with sh:targetClass nltl:ship and sh:sparql with SELECT ... WHERE violation if insufficient.\n\nWrite SPARQL: SELECT $this (ship) WHERE { $this nltl:availableEmergencyRationPerson ?ration . ?ration qudt:numericValue ?rationVal . ?ration qudt:unit <http://qudt.org/vocab/unit/DAY> . $this nltl:maximumExpectedRescueTime ?max . ?max qudt:numericValue ?maxVal . ?max qudt:unit <http://qudt.org/vocab/unit/DAY> . $this nltl:personsOnBoard ?pob . FILTER (?rationVal < (?maxVal * ?pob)) }.\n\nAdd sh:message.\n\nNeed to include namespaces.\n\nAlso ensure that the properties exist (minCount 1). Use sh:property with sh:minCount 1.\n\nNow produce full Turtle with prefixes.\n\nInclude required imports of SHACL.\n\nWill not invent any additional constraints. This captures the requirement.\n\nReturn <BEGIN_SHACL> line, then turtle, then <END_SHACL>.\n\nMake sure to use exact IRIs as defined in ontology:\n\n- availableEmergencyRationPerson => https://w3id.org/nltl/vocab#availableEmergencyRationPerson\n\n- maximumExpectedRescueTime => https://w3id.org/nltl/vocab#maximumExpectedRescueTime\n\n- personsOnBoard => https://w3id.org/nltl/vocab#personsOnBoard\n\n- ship => https://w3id.org/nltl/vocab#ship\n\n- benchmarkEntity is class but not needed.\n\n- QUDT numericValue => http://qudt.org/schema/qudt/numericValue\n\n- unit => http://qudt.org/schema/qudt/unit\n\n- DAY unit => http://qudt.org/vocab/unit/DAY\n\nDefine a custom shape IRI maybe same as requirement: https://w3id.org/nltl/vocab#EmergencyRationAdequacyShape.\n\nNow craft Turtle.\n\nMake sure each shape has appropriate sh:property declarations for cardinality.\n\nWe'll define QuantityValueShape as node shape targeting any node that is a QuantityValue? But not necessary, we just enforce unit.\n\nSimplify: Use property shapes but also a separate node shape for quantity values expected.\n\nImplementation details:\n\n```\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix unit: <http://qudt.org/vocab/unit/> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n```\n\nDefine shapes:\n\nnltl:ShipShape a sh:NodeShape; sh:targetClass nltl:ship; sh:property ... (for each property minCount 1). This ensures presence.\n\nDefine nltl:AvailableEmergencyRationPersonShape a sh:PropertyShape; sh:path nltl:availableEmergencyRationPerson; sh:minCount 1; sh:nodeKind sh:IRIOrLiteral? Actually it's an IRI pointing to QuantityValue node, so we can use sh:nodeKind sh:IRI.\n\nBut we also need the quantity specifics: we can nest a node shape: sh:node nltl:QuantityValueShape.\n\nDefine nltl:QuantityValueShape a sh:NodeShape; sh:property [ sh:path qudt:numericValue; sh:datatype xsd:decimal; sh:minCount 1 ]; sh:property [ sh:path qudt:unit; sh:hasValue unit:DAY; sh:minCount 1 ].\n\nSimilarly for maximumExpectedRescueTime property.\n\nDefine personsOnBoard as datatype property: sh:path nltl:personsOnBoard; sh:datatype xsd:integer; sh:minCount 1.\n\nNow Adequacy shape SPARQL.\n\nMake sure to include sh:sparql with sh:select ??? Actually SHACL SPARQL constraint uses sh:select to retrieve violation results. Use sh:select sh:SELECT שבה.\n\nExample:\n\n```\nnltl:EmergencyRationAdequacyShape a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Emergency rations insufficient for maximum expected rescue time multiplied by persons on board.\" ;\n        sh:prefixes [ a sh:PrefixDeclaration ; sh:prefix \"nltl\" ; sh:namespace \"https://w3id.org/nltl/vocab#\" ] ,\n                    [ a sh:PrefixDeclaration ; sh:prefix \"qudt\" ; sh:namespace \"http://qudt.org/schema/qudt#\" ] ,\n                    [ a sh:PrefixDeclaration ; sh:prefix \"unit\" ; sh:namespace \"http://qudt.org/vocab/unit/\" ] ;\n        sh:select \"\"\"\n            SELECT $this\n            WHERE {\n                $this nltl:availableEmergencyRationPerson ?ration .\n                ?ration qudt:numericValue ?rationVal .\n                ?ration qudt:unit unit:DAY .\n                $this nltl:maximumExpectedRescueTime ?max .\n                ?max qudt:numericValue ?maxVal .\n                ?max qudt:unit unit:DAY .\n                $this nltl:personsOnBoard ?pob .\n                FILTER( ?rationVal < (?maxVal * ?pob) )\n            }\n        \"\"\" ;\n    ] .\n```\n\nMake sure prefixes inside sh:sparql not needed separately but okay.\n\nNow output.\n\nWe should also note that unresolved references exist but we keep as is.\n\nThus final answer.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_9bde7081093ae7d9",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix unit: <http://qudt.org/vocab/unit/> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n\n# -----------------------------------------------------------------\n# Shape ensuring that any ship has the required quantitative data\n# -----------------------------------------------------------------\nnltl:ShipShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    # available emergency rations (quantity)\n    sh:property [\n        a sh:PropertyShape ;\n        sh:path nltl:availableEmergencyRationPerson ;\n        sh:minCount 1 ;\n        sh:node nltl:QuantityValueShape ;\n    ] ;\n    # maximum expected rescue time (quantity)\n    sh:property [\n        a sh:PropertyShape ;\n        sh:path nltl:maximumExpectedRescueTime ;\n        sh:minCount 1 ;\n        sh:node nltl:QuantityValueShape ;\n    ] ;\n    # number of persons on board (integer)\n    sh:property [\n        a sh:PropertyShape ;\n        sh:path nltl:personsOnBoard ;\n        sh:datatype xsd:integer ;\n        sh:minCount 1 ;\n    ] .\n\n# -----------------------------------------------------------------\n# Generic QuantityValue shape – numeric value + unit (day)\n# -----------------------------------------------------------------\nnltl:QuantityValueShape\n    a sh:NodeShape ;\n    sh:property [\n        a sh:PropertyShape ;\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minCount 1 ;\n    ] ;\n    sh:property [\n        a sh:PropertyShape ;\n        sh:path qudt:unit ;\n        sh:hasValue unit:DAY ;\n        sh:minCount 1 ;\n    ] .\n\n# -----------------------------------------------------------------\n# SPARQL constraint that validates adequacy of emergency rations\n# -----------------------------------------------------------------\nnltl:EmergencyRationAdequacyShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Emergency rations are insufficient for the maximum expected rescue time multiplied by the number of persons on board.\" ;\n        sh:select \"\"\"\n            SELECT $this\n            WHERE {\n                $this nltl:availableEmergencyRationPerson ?ration .\n                ?ration qudt:numericValue ?rationVal .\n                ?ration qudt:unit unit:DAY .\n\n                $this nltl:maximumExpectedRescueTime ?max .\n                ?max qudt:numericValue ?maxVal .\n                ?max qudt:unit unit:DAY .\n\n                $this nltl:personsOnBoard ?pob .\n\n                FILTER ( ?rationVal < ( ?maxVal * ?pob ) )\n            }\n        \"\"\" ;\n    ] .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 20159,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 19488,
+        "input_tokens_per_turn": [
+          20159
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 2586,
+      "output_tokens_details": {
+        "reasoning_tokens": 1936,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          2586
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 22745
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 14.149740374996327,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 20085,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 37109,
+    "input_plus_output_lower_bound": 36085,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 71476,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 20159,
+    "actual_input_minus_content_tokens": 74
+  }
+}

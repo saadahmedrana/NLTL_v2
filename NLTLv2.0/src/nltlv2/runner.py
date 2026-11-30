@@ -17,10 +17,13 @@ class Runner:
   self.p=GenerationProject(project.root);self.cfg=copy.deepcopy(config);self.transport=transport;self.output=output;self.schema=Schema(self.p);self.sequence=0;self.latest_findings=();self.calls=[];self.response_metrics=[];self.input_hashes={};self.resolver=Resolver(self.schema,self.cfg);self.controller_transitions=[];self.execution_summaries={};self.active_review_body=None;self.context_questions={};self.physical_calls_start=getattr(transport,'calls',None) if isinstance(getattr(transport,'calls',None),int) else None
   self.contract_version=config.get('review_contract_version',4)
   if self.contract_version not in [3,4] or self.contract_version==3 and (getattr(transport,'is_live',False) or config.get('network_enabled')):raise ValueError('LEGACY_REVIEW_CONTRACT_OFFLINE_ONLY')
-  if config.get('repair_limits',dict(technical=1,semantic=1,total=2))!=dict(technical=1,semantic=1,total=2):raise ValueError('INVALID_REPAIR_LIMITS')
-  self.cfg['maximum_candidate_attempts']=min(self.cfg.get('maximum_candidate_attempts',3),3)
+  if config.get('workflow')=='iterative_v1':
+   from .iterative import configure
+   configure(self)
+  elif config.get('repair_limits',dict(technical=1,semantic=1,total=2))!=dict(technical=1,semantic=1,total=2):raise ValueError('INVALID_REPAIR_LIMITS')
+  if config.get('workflow')!='iterative_v1':self.cfg['maximum_candidate_attempts']=min(self.cfg.get('maximum_candidate_attempts',3),3)
   self.cfg['review_format_retries']=min(self.cfg.get('review_format_retries',1),1)
-  self.resolver.policy['max_reviews_per_run']=min(self.resolver.policy['max_reviews_per_run'],4)
+  if config.get('workflow')!='iterative_v1':self.resolver.policy['max_reviews_per_run']=min(self.resolver.policy['max_reviews_per_run'],4)
   self.resolver.policy['max_reviews_per_candidate']=min(self.resolver.policy['max_reviews_per_candidate'],3)
   self.resolver.policy['max_rounds']=min(self.resolver.policy['max_rounds'],2)
   if config.get('seed_candidate') or config.get('fresh_regeneration'):raise ValueError('LEGACY_MODE_FORBIDDEN')
@@ -29,7 +32,7 @@ class Runner:
   for name,sha in self.input_hashes.items():
    if hashlib.sha256(self.p.path(name).read_bytes()).hexdigest()!=sha:raise ValueError('SOURCE_INPUT_INTEGRITY_FAILURE '+name)
  def dispatch(self,request,latest=None):
-  limit=min(self.cfg.get('continuation',{}).get('max_provider_calls',11),11)
+  limit=self.cfg['continuation']['max_provider_calls'] if self.cfg.get('workflow')=='iterative_v1' else min(self.cfg.get('continuation',{}).get('max_provider_calls',11),11)
   if limit is not None:
    if type(limit) is not int or limit<1:raise ValueError('INVALID_PROVIDER_CALL_CAP')
    if len(self.calls)>=limit:raise RuntimeError('PROVIDER_CALL_LIMIT_EXHAUSTED')
@@ -39,6 +42,10 @@ class Runner:
   if body.get('protocol_version')==2:
    if body.get('admission_sha256')!=hashlib.sha256(json.dumps(self.admission_context,sort_keys=True).encode()).hexdigest():raise ValueError('ADMISSION_REQUEST_INTEGRITY_FAILURE')
   elif supplied!=self.admission_context:raise ValueError('ADMISSION_REQUEST_INTEGRITY_FAILURE')
+  if self.cfg.get('workflow')=='iterative_v1':
+   from .iterative import progress,MAX_SECONDS
+   if time.monotonic()-getattr(self,'workflow_start',time.monotonic())>=MAX_SECONDS:raise RuntimeError('WORKFLOW_TIME_LIMIT_EXHAUSTED')
+   progress(self,request['route'],latest.version+1 if latest is not None and request['route'].endswith('repair') else latest.version if latest is not None else 1)
   self.sequence+=1;request=dict(request,model=self.cfg['model'],max_output_tokens=self.cfg['review_max_tokens'] if request['route'].startswith('review') else self.cfg['generation_max_tokens'])
   if latest is not None:
    if (self.output/f'candidate_{latest.version:02d}.ttl').read_text()!=latest.code:raise ValueError('PRECEDING_CANDIDATE_ARTIFACT_STALE')
@@ -52,19 +59,29 @@ class Runner:
   response=self.transport.dispatch(request,latest,self.latest_findings);write(self.output/f'response_{self.sequence:03d}.json',response)
   self.response_metrics.append(dict(sequence=self.sequence,route=request['route'],repair_type=request.get('repair_type'),usage=response.get('usage',{}),elapsed_seconds=response.get('elapsed_seconds',0)));return response
  def review(self,c,context,previous,changes,tracker,warnings,prior_override=None):
+  if self.cfg.get('review_interface')=='plain_feedback_v1':
+   from .plain_feedback import review
+   return review(self,c,context,previous,changes,tracker,warnings)
   self.review_failure_outcome='REVIEWER_FORMAT_FAILURE';self.review_blocking_conflicts=[];proposal_correction_seen=False
   prior=copy.deepcopy(tracker.prior_semantic_issues() if prior_override is None else prior_override);body=dict(context=context,candidate_version=c.version,candidate_sha256=c.sha256,full_candidate=c.code,previous_candidate=None if previous is None else dict(version=previous.version,sha256=previous.sha256,full_code=previous.code),change_manifest=changes,prior_issues=prior,static_warnings=[f.asdict() for f in warnings if not f.blocking],deterministic_findings=[dict(f.asdict(),finding_key=f.key) for f in warnings],acceptance_blockers=[dict(f.asdict(),finding_key=f.key) for f in warnings if f.blocking],max_issues=self.cfg['review_max_issues'],expected_response_schema={})
-  body['prior_context_questions']=unresolved_questions(self.context_questions,context) if self.contract_version==4 else []
+  body['prior_context_questions']=unresolved_questions(self.context_questions,context,self.execution_summaries.get(c.version) if self.cfg.get('review_routing')=='binary_until_final' else None) if self.contract_version==4 else []
+  if self.cfg.get('packet_policy')=='active_findings_v1':
+   from .active_packets import active_questions
+   body['prior_context_questions']=active_questions(body['prior_context_questions'])
   body['question_snapshot_sha256']=hashlib.sha256(json.dumps(body['prior_context_questions'],sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
   body['review_contract_version']=self.contract_version
   body['finding_aliases']={'F'+str(i+1):f.key for i,f in enumerate(warnings) if f.blocking}
   body['expected_response_schema']=reviewer_schema(self.cfg['review_max_issues'],primary_clause=context['requirement']['clause'],changes=['C'+str(i+1) for i,_ in enumerate((changes or {}).get('changes',[]))],gaps=['G'+str(i+1) for i,_ in enumerate(context.get('retrieval_gaps',[]))],findings=body['finding_aliases'],version=self.contract_version,questions=[q['id'] for q in body['prior_context_questions']])
   execution=self.execution_summaries.get(c.version,probe_summary(c))
   body.update(protocol_version=2,concise_findings=concise_findings(warnings),**review_binding(c,context,prior,previous,changes,execution,questions=body['prior_context_questions']),execution_probe=copy.deepcopy(execution),evidence_catalog=evidence_catalog(context,execution),citation_format=CITATION_FORMAT)
+  if self.cfg.get('workflow')=='iterative_v1':
+   from .iterative import extend_review
+   extend_review(self,body,prior)
   wire=compact_review(body);self.active_review_body=copy.deepcopy(wire);assert_review_packet(wire,c)
   write(self.output/f'review_state_{self.sequence+1:03d}.json',body)
   write(self.output/f'review_packet_{self.sequence+1:03d}_evidence.json',body['evidence_catalog'])
-  request=dict(route='review',system=self.p.path('prompts/reviewer.txt').read_text(),user=json.dumps(wire,ensure_ascii=False))
+  final=getattr(self,'review_role',None)=='final_approval'
+  request=dict(route='review_final_approval' if final else 'review',system=self.p.path('prompts/final_approver.txt' if final else 'prompts/iterative_reviewer.txt' if self.cfg.get('review_routing')=='binary_until_final' else 'prompts/reviewer.txt').read_text(),user=json.dumps(wire,ensure_ascii=False))
   fmt=response_format(self.cfg,schema=body['expected_response_schema'])
   if fmt:request['response_format']=fmt
   for retry in range(self.cfg['review_format_retries']+1):
@@ -74,13 +91,27 @@ class Runner:
     obj,fs=parse_review(response,c,context,self.cfg['review_max_issues'],previous=previous,changes=changes,prior_issues=prior,request_body=body)
     routing=review_proposal_routing(obj,self.schema,context['requirement']['id'],context,candidate=c)
     write(self.output/f'reviewer_proposal_validation_{self.sequence:03d}.json',routing)
+    if routing['blocking'] and self.cfg.get('review_routing')=='binary_until_final' and not final:
+     errors=[dict(code=x['code'],path=x['path'],expected='Use only explicitly supplied proposal mappings, omit optional unsupported proposal metadata, or describe the uncertainty as REVISE feedback; never invent a mapping.',observed=x,category='REVIEWER_PROPOSAL_ERROR') for x in routing['blocking']]
+     first=errors[0];e=ReviewerFormatError(first['code'],first['path'],first['expected'],first['observed'],first['category']);e.errors=errors;e.details=dict(first,validation_errors=errors);raise e
     if routing['blocking']:
+     if self.cfg.get('workflow')=='iterative_v1':
+      event=dict(id='R'+str(len(self.review_conflicts_history)+1),status='STILL_UNRESOLVED',candidate_version=c.version,candidate_sha256=c.sha256,review_sequence=self.sequence,role=getattr(self,'review_role','correction_review'),raw_response_sha256=hashlib.sha256(response['text'].encode()).hexdigest(),conflicts=copy.deepcopy(routing['blocking']),not_accepted_findings=True,repair_authorized=False,meaning='Unaccepted reviewer proposal/representation concern. Its allegations are not confirmed defects; materiality and disposition must be explicitly assessed against current supplied evidence.')
+      self.review_conflicts_history.append(event);write(self.output/'review_conflicts_history.json',self.review_conflicts_history)
      self.review_blocking_conflicts=routing['blocking'];return None,[],None
     if routing['correctable']:
      errors=routing['correctable'];first=errors[0];e=ReviewerFormatError(first['code'],first['path'],first['expected'],first['observed'],first['category']);e.errors=errors;e.details=dict(first,validation_errors=errors);raise e
+    from .checks import reconcile_technical_claims
+    fs,technical_claims=reconcile_technical_claims(c,fs,warnings,execution,allow_addressed=True) if self.cfg.get('workflow')=='iterative_v1' else reconcile_technical_claims(c,fs,warnings,execution)
+    write(self.output/f'reviewer_technical_reconciliation_{self.sequence:03d}.json',technical_claims)
     if self.contract_version==4:
      self.context_questions=remember_question_review(self.context_questions,obj,c,dict(request_id=body['review_request_id'],sequence=self.sequence,response_sha256=hashlib.sha256(response['text'].encode()).hexdigest()),body['evidence_catalog'])
      write(self.output/'context_questions.json',self.context_questions)
+    if self.cfg.get('workflow')=='iterative_v1':
+     for disposition in obj.get('conflict_dispositions',[]):
+      event=next(x for x in self.review_conflicts_history if x['id']==disposition['id'])
+      event['status']=disposition['disposition'];event.setdefault('dispositions',[]).append(dict(disposition,review_sequence=self.sequence,candidate_version=c.version,candidate_sha256=c.sha256,interpretation_is_model_judgment=True))
+     write(self.output/'review_conflicts_history.json',self.review_conflicts_history)
     write(self.output/f'review_validated_{self.sequence:03d}.json',dict(review=obj,findings=[f.asdict() for f in fs],candidate_sha256=c.sha256,interpretation_is_not_independent_proof=True))
     return obj,fs,None
    except ReviewerFormatError as e:
@@ -90,10 +121,16 @@ class Runner:
     write(self.output/f'reviewer_format_failure_{self.sequence:03d}.json',dict(error=str(e),error_details=e.details,validation_errors=errors,original_prior_issues=prior,raw_response=response,candidate_version=c.version,sha256=c.sha256,not_regulatory_rejection=True,correction_kind='PROPOSAL' if proposal else 'FORMAT',terminal_integrity=integrity,response_correction_index=retry,outcome_if_terminal=outcome))
     if integrity or retry==self.cfg['review_format_retries']:
      self.review_failure_outcome=outcome;return None,[],str(e)
-    feedback=dict(rejected_response=response['text'],rejected_response_is_not_prior_state=True,validation_errors=errors,allowed_reconciliation_ids=[x['issue_id'] for x in prior],failed_review_is_not_prior_state=True,correction_kind='PROPOSAL' if proposal else 'FORMAT',shared_response_correction_allowance=True,instruction=response_correction_instruction(errors))
+    feedback=dict(preserve_valid_fields=True,rejected_response=response['text'],rejected_response_is_not_prior_state=True,validation_errors=errors,allowed_reconciliation_ids=[x['issue_id'] for x in prior],failed_review_is_not_prior_state=True,correction_kind='PROPOSAL' if proposal else 'FORMAT',shared_response_correction_allowance=True,instruction=response_correction_instruction(errors))
+    if self.cfg.get('review_interface') in ['diagnostic_refs_v1','diagnostic_refs_v2']:
+     feedback['instruction']+=' Preserve already-valid fields, particularly evidence IDs. TECHNICAL issues must use finding=<supplied F ID>, description and ordinary suggestion; omit evidence/location for that form. REGULATORY issues use supplied E IDs and one-based inclusive LINE ranges only. Never replace an ID with a diagnostic sentence.'
+     feedback['technical_finding_options']=body.get('technical_finding_options',[])
+     if self.cfg.get('review_interface')=='diagnostic_refs_v2':
+      feedback['regulatory_source_options']=body.get('regulatory_source_options',[])
+      feedback['instruction']+=' For REGULATORY issues source is mandatory and must be one of regulatory_source_options. A schema or RDF_FACT E ID cannot be the source. Omit a redundant regulatory issue if it merely restates an obligation rather than identifying a supported code defect.'
     if self.contract_version==4:feedback.pop('allowed_reconciliation_ids',None)
     retry_body=copy.deepcopy(wire);retry_body['format_feedback']=feedback
-    request=dict(request,route='review_format_retry',user=json.dumps(retry_body,ensure_ascii=False))
+    request=dict(request,route='review_final_approval_retry' if final else 'review_format_retry',user=json.dumps(retry_body,ensure_ascii=False))
 
  def transition(self,c,state,**details):
   self.controller_transitions.append(dict(state=state,candidate_version=c.version,candidate_sha256=c.sha256,**details));write(self.output/'controller_transitions.json',self.controller_transitions)
@@ -126,6 +163,9 @@ class Runner:
    conflicts=self.review_blocking_conflicts
    if conflicts:self.transition(c,'CONFLICT');return context,base,None,None,conflicts,'CONFLICT'
    last_valid=obj;last_semantic=list(semantic)
+   if any(f.assessment=='UNSUPPORTED_OR_CONTRADICTED_TECHNICAL_CLAIM' for f in semantic):
+    self.transition(c,'UNRESOLVED_CONTEXT',reason='Technical model claim lacks deterministic support; code unchanged')
+    return context,base+semantic,obj,None,[],'UNRESOLVED_CONTEXT'
    requests=obj.get('evidence_requests',[])
    pending=obj['decision'] in ['REQUEST_EVIDENCE','UNRESOLVED'] or bool(obj.get('material_unchecked'))
    if requests or pending:
@@ -148,6 +188,9 @@ class Runner:
    return context,base+semantic,obj,None,[],'REJECTED'
   self.transition(c,'REVIEW_LIMIT_EXHAUSTED');return context,base+semantic,obj,error,conflicts,'CONTEXT_LIMIT_EXHAUSTED'
  def run(self,rid,*,shared_start=None):
+  if self.cfg.get('workflow')=='iterative_v1':
+   from .iterative import run
+   return run(self,rid,shared_start=shared_start)
   admission=load_admission(self.p,self.cfg,self.schema,rid);write(self.output/'admission_validation.json',admission)
   if not admission['valid']:
    result=blocked_result(self.cfg,rid,admission);write(self.output/'run.json',result);return result
@@ -209,7 +252,7 @@ class Runner:
     status='ATTEMPT_LIMIT_EXHAUSTED'
    except Exception as e:
     text=str(e);integrity=any(w in text for w in ['STALE','INTEGRITY','ABSENT','FEEDBACK','TRUNCATED_PREVIOUS','RENDERED_REQUEST'])
-    status='PROVIDER_CALL_LIMIT_EXHAUSTED' if text=='PROVIDER_CALL_LIMIT_EXHAUSTED' else 'REQUEST_INTEGRITY_FAILURE' if integrity else 'RESOURCE_ATTRIBUTION_UNCERTAIN' if isinstance(e,(TimeoutError,MemoryError,RecursionError)) or 'timeout' in type(e).__name__.lower() else 'INFRASTRUCTURE_FAILURE';operational=dict(status=status,type=type(e).__name__,diagnostic=text,attempt=attempt,no_automatic_retry=True);write(self.output/'operational_failure.json',operational)
+    status='CAPACITY_STOP' if text in {'MODEL_CONTEXT_TOKEN_LIMIT_EXCEEDED_NO_TRUNCATION','VERIFIED_CONTEXT_ACCOUNTING_REQUIRED_NO_DISPATCH'} else 'PROVIDER_CALL_LIMIT_EXHAUSTED' if text=='PROVIDER_CALL_LIMIT_EXHAUSTED' else 'REQUEST_INTEGRITY_FAILURE' if integrity else 'RESOURCE_ATTRIBUTION_UNCERTAIN' if isinstance(e,(TimeoutError,MemoryError,RecursionError)) or 'timeout' in type(e).__name__.lower() else 'INFRASTRUCTURE_FAILURE';operational=dict(status=status,type=type(e).__name__,diagnostic=text,attempt=attempt,no_automatic_retry=True);write(self.output/'operational_failure.json',operational)
     if c is not None and not any(h['version']==c.version for h in history):
      row=dict(attempt=attempt,version=c.version,sha256=c.sha256,status=status,accepted=False,technical=technical or {},findings=[f.asdict() for f in fs],review=None,interrupted=True,terminal_reason=operational,structural_change_manifest=changes,elapsed_seconds=time.monotonic()-attempt_start,request_metrics=self.response_metrics[metrics_start:])
      history.append(row);write(self.output/'history.json',history);write(self.output/f'findings_{attempt:02d}.json',row['findings']);self.transition(c,status,operational_failure=operational)

@@ -1,0 +1,96 @@
+--- v1
++++ v2
+@@ -17,7 +17,7 @@
+             PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+ 
+             SELECT $this WHERE {
+-                # Frame web thickness (quantity value)
++                # Actual frame web thickness
+                 $this nltl:frameWebThickness ?fwQV .
+                 ?fwQV qudt:numericValue ?fwVal .
+                 ?fwQV qudt:unit <http://qudt.org/vocab/unit/MilliM> .
+@@ -36,7 +36,7 @@
+                     ?ysQV qudt:unit <http://qudt.org/vocab/unit/MegaPA> .
+                 }
+ 
+-                # Frame profile type (to decide constant C)
++                # Frame profile type (to select constant C)
+                 OPTIONAL {
+                     $this nltl:frameProfileType ?ptype .
+                 }
+@@ -48,29 +48,52 @@
+                     ?netQV qudt:unit <http://qudt.org/vocab/unit/MilliM> .
+                 }
+ 
+-                # -----------------------------------------------------------------
+-                # Compute the constant C (805 for profiles, 282 for flat bars,
+-                # default 805 when the type is unknown)
+-                BIND(
+-                    IF(BOUND(?ptype) && ?ptype = nltl:profileSection, 805.0,
+-                        IF(BOUND(?ptype) && ?ptype = nltl:flatBarSection, 282.0, 805.0)
+-                    ) AS ?C
+-                ) .
+-
+-                # Compute the three candidate minima
+-                BIND( IF(BOUND(?hwVal) && BOUND(?ysVal), (?hwVal * SQRT(?ysVal)) / ?C, 0 ) AS ?req1 ) .
+-                BIND( IF(BOUND(?netVal), ?netVal / 2.0, 0 ) AS ?req2 ) .
+-                BIND( 9.0 AS ?req3 ) .
+-
+-                # Determine the greatest of the three values
+-                BIND(
+-                    IF(?req1 > ?req2 && ?req1 > ?req3, ?req1,
+-                        IF(?req2 > ?req3, ?req2, ?req3)
+-                    ) AS ?required
+-                ) .
+-
+-                # Violation if the actual web thickness is less than the required minimum
+-                FILTER( ?fwVal < ?required )
++                # --------------------------------------------------------------
++                # Violation if the recorded web thickness is less than the required minimum.
++                FILTER(
++                    ?fwVal < 
++                    IF(
++                        # Is the first candidate the greatest?
++                        (
++                            IF( BOUND(?hwVal) && BOUND(?ysVal),
++                                ( ?hwVal * SQRT(?ysVal) ) /
++                                ( IF( ?ptype = nltl:profileSection,
++                                      805.0,
++                                      IF( ?ptype = nltl:flatBarSection,
++                                           282.0,
++                                           805.0 ) ) ),
++                                0
++                            )
++                        ) > IF( BOUND(?netVal), ?netVal/2.0, 0 ) &&
++                        (
++                            IF( BOUND(?hwVal) && BOUND(?ysVal),
++                                ( ?hwVal * SQRT(?ysVal) ) /
++                                ( IF( ?ptype = nltl:profileSection,
++                                      805.0,
++                                      IF( ?ptype = nltl:flatBarSection,
++                                           282.0,
++                                           805.0 ) ) ),
++                                0
++                            )
++                        ) > 9.0,
++                        # then the first candidate is the required minimum
++                        IF( BOUND(?hwVal) && BOUND(?ysVal),
++                            ( ?hwVal * SQRT(?ysVal) ) /
++                            ( IF( ?ptype = nltl:profileSection,
++                                  805.0,
++                                  IF( ?ptype = nltl:flatBarSection,
++                                       282.0,
++                                       805.0 ) ) ),
++                            0
++                        ),
++                        # otherwise compare second and third candidates
++                        IF(
++                            IF( BOUND(?netVal), ?netVal/2.0, 0 ) > 9.0,
++                            IF( BOUND(?netVal), ?netVal/2.0, 0 ),
++                            9.0
++                        )
++                    )
++                )
+             }
+         """ ;
+     ] .

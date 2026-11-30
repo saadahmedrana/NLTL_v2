@@ -165,7 +165,7 @@ def validate_compact_review(response,c,context,max_issues=12,*,previous=None,cha
  """Small production response -> server-owned, candidate-bound internal findings."""
  import copy,json
  from .core import digest
- from .review_protocol import contract_shape_errors,reviewer_schema
+ from .review_protocol import contract_shape_errors,reviewer_schema,interface_options
  from .evidence import canonical,extract_location,code_location
  errors=[]
  def error(code,path,expected,observed=None,category='MALFORMED_STRUCTURE'):errors.append(dict(code=code,path=path,expected=expected,observed=observed,category=category))
@@ -175,7 +175,10 @@ def validate_compact_review(response,c,context,max_issues=12,*,previous=None,cha
  prior_questions=(request_body or {}).get('prior_context_questions',[])
  prior_question_map={q['id']:q for q in prior_questions}
  finding_map=(request_body or {}).get('finding_aliases',{})
- schema=reviewer_schema(max_issues,changes=change_map,gaps=gap_map,findings=finding_map,questions=prior_question_map)
+ conflict_map={x['id']:x for x in (request_body or {}).get('review_conflicts',[]) if x['status']=='STILL_UNRESOLVED'}
+ binary=(request_body or {}).get('review_routing')=='binary_until_final' and (request_body or {}).get('role')!='final_approval'
+ iterative=bool((request_body or {}).get('iterative_workflow'));issue_map=(request_body or {}).get('issue_aliases',{})
+ schema=reviewer_schema(max_issues,changes=change_map,gaps=gap_map,findings=finding_map,questions=prior_question_map,iterative=iterative,issues=issue_map,final=(request_body or {}).get('role')=='final_approval',conflicts=conflict_map,binary=binary,interface=interface_options(request_body))
  errors+=contract_shape_errors(raw,schema)
  shape_invalid=bool(errors)
  catalog=evidence_catalog(context,(request_body or {}).get('execution_probe'));entries={e['evidence_id']:e for e in catalog['entries']}
@@ -198,7 +201,7 @@ def validate_compact_review(response,c,context,max_issues=12,*,previous=None,cha
     if problem:error(problem[0],at+'.quote',problem[1],r['quote']);quote_ok=False
     elif valid_span and r['quote'] not in text and e['kind']!='RDF_FACT':error('ASSERTED_QUOTE_OUTSIDE_SPAN',at+'.quote','Asserted quotation inside cited span',r['quote']);quote_ok=False
    if not valid_span or not whole_fact or not quote_ok:continue
-   resolved.append(dict(evidence_id=e['evidence_id'],kind=e['kind'],role='OBLIGATION' if e['kind']=='SOURCE' else 'POPULATION_ASSUMPTION' if e['kind']=='CALLER_DECLARATION' else 'REPRESENTATION' if e['kind'] in ['SCHEMA_TEXT','RDF_FACT'] else 'CONTEXT_STATUS',start=a,end=b,text=text,text_sha256=digest(text),evidence_sha256=e['evidence_sha256'],provenance_sha256=e['provenance_sha256']))
+   resolved.append(dict(evidence_id=e['evidence_id'],kind=e['kind'],role='OBLIGATION' if e['kind']=='SOURCE' else 'POPULATION_ASSUMPTION' if e['kind']=='CALLER_DECLARATION' else 'REPRESENTATION' if e['kind'] in ['SCHEMA_TEXT','RDF_FACT'] else 'TECHNICAL_OBSERVATION' if e['kind']=='TECHNICAL_DIAGNOSTIC' else 'CONTEXT_STATUS',start=a,end=b,text=text,text_sha256=digest(text),evidence_sha256=e['evidence_sha256'],provenance_sha256=e['provenance_sha256']))
   return resolved
  if shape_invalid:
   # Inspect well-typed reference fragments independently; never accept a malformed review.
@@ -218,13 +221,28 @@ def validate_compact_review(response,c,context,max_issues=12,*,previous=None,cha
   return loc,exact
  issues=[]
  for i,item in enumerate(raw['issues']):
-  path='$.issues['+str(i)+']';refs=references(item['evidence'],path+'.evidence');loc,exact=location(item['location'],path+'.location')
-  support=[r for r in refs if r['role'] in ['OBLIGATION','REPRESENTATION','POPULATION_ASSUMPTION']]
+  path='$.issues['+str(i)+']'
+  if interface_options(request_body) and item['kind']=='TECHNICAL':
+   alias=item['finding'];key=finding_map[alias]
+   technical=next(f for f in request_body['deterministic_findings'] if f['finding_key']==key)
+   diagnostic=next(e for e in catalog['entries'] if e['kind']=='TECHNICAL_DIAGNOSTIC')
+   refs=references([diagnostic['evidence_id']],path+'.finding')
+   exact=technical['excerpt'] if technical.get('excerpt') and technical['excerpt'] in c.code else ''
+   loc=None
+  else:
+   refs=references(([item['source']] if interface_options(request_body) and interface_options(request_body).get('source_selector') else [])+item.get('evidence',[]),path+'.evidence');loc,exact=location(item['location'],path+'.location')
+  support=[r for r in refs if r['role'] in ['OBLIGATION','REPRESENTATION','POPULATION_ASSUMPTION']+(['TECHNICAL_OBSERVATION'] if iterative else [])]
   if not support:error('UNSUPPORTED_CODE_ASSERTION',path+'.evidence','Code issue needs obligation, schema/representation or approved scope evidence')
   law=next((r for r in refs if r['kind']=='SOURCE'),None);first=next(iter(support),None)
+  if iterative:
+   if item['kind']=='REGULATORY' and law is None:error('REGULATORY_CLAIM_NEEDS_SOURCE',path+'.evidence','Supplied regulatory source evidence')
+   if item['kind']=='TECHNICAL':
+    first=next((r for r in refs if r['role'] in ['REPRESENTATION','POPULATION_ASSUMPTION','TECHNICAL_OBSERVATION']),None)
+    if first is None:error('TECHNICAL_CLAIM_NEEDS_REPRESENTATION',path+'.evidence','Supplied schema or scope evidence supporting exact technical diagnostics')
+    law=None
   stable='issue:'+digest(canonical([' '.join(item['description'].split()).casefold(),sorted(r['evidence_sha256'] for r in refs)]))
   operands=[dict(operand_id='operand'+str(j+1),property=o['property'],proposed_path=o['path'],proposed_path_role=o['role'],proposed_unit=o.get('unit'),proposed_datatype=o.get('datatype')) for j,o in enumerate(item.get('operands',[]))]
-  issues.append(dict(issue_id=stable,category='SOURCE_BACKED_LOGIC_ERROR' if law else 'TECHNICAL_REPRESENTATION_ERROR',source_clause=context['requirement']['clause'] if law else None,source_evidence_id=law['evidence_id'] if law else None,source_excerpt=law['text'] if law else None,evidence_id=first['evidence_id'] if first else None,evidence_excerpt=first['text'] if first else None,reason=item['description'],expected=item['suggestion'],suggestion=item['suggestion'],candidate_excerpt=exact,candidate_location=loc,resolved_evidence=refs,operands=operands,addresses=item.get('addresses',[])))
+  issues.append(dict(issue_id=stable,category='SOURCE_BACKED_LOGIC_ERROR' if law else 'TECHNICAL_REPRESENTATION_ERROR',source_clause=context['requirement']['clause'] if law else None,source_evidence_id=law['evidence_id'] if law else None,source_excerpt=law['text'] if law else None,evidence_id=first['evidence_id'] if first else None,evidence_excerpt=first['text'] if first else None,reason=item['description'],expected=item.get('suggestion',item['description']),suggestion=item.get('suggestion','Final assessment only; no revision authorized.'),candidate_excerpt=exact,candidate_location=loc,resolved_evidence=refs,operands=operands,addresses=[item['finding']] if 'finding' in item else item.get('addresses',[]),addressed_finding_keys=[finding_map[a] for a in ([item['finding']] if 'finding' in item else item.get('addresses',[]))],technical_finding_location=technical['location'] if 'finding' in item else None))
  questions=[];requests=[]
  for i,q in enumerate(raw['questions']):
   refs=references(q.get('evidence',[]),'$.questions['+str(i)+'].evidence');questions.append(dict(missing=q['missing'],why=q['why'],kind=q['kind'],reference=q.get('reference'),section=q.get('section'),resolved_evidence=refs));requests.append(dict(kind=q['kind'],reference=q.get('reference'),section=q.get('section'),query=q['missing'][:2000],reason=q['why']))
@@ -259,11 +277,20 @@ def validate_compact_review(response,c,context,max_issues=12,*,previous=None,cha
  if any(g['material'] for g in raw.get('gap_review',[])) and not questions:error('MATERIAL_GAP_NEEDS_QUESTION','$.questions','Describe missing information and why it matters')
  unresolved=any(x['disposition']=='UNRESOLVED' for x in assessments)
  for q in pending_questions:unchecked.append(dict(scope=q['id'],material=True,reason=q['why']))
+ conflict_dispositions=[];conflict_seen=[]
+ for i,d in enumerate(raw.get('conflict_review',[])):
+  path='$.conflict_review['+str(i)+']';conflict_seen.append(d['id']);refs=references(d['evidence'],path+'.evidence')
+  if d['disposition'] in ['RESOLVED','WITHDRAWN']:
+   if not any(r['role'] in ['OBLIGATION','REPRESENTATION','POPULATION_ASSUMPTION'] for r in refs):error('CONFLICT_CLOSURE_NEEDS_EVIDENCE',path+'.evidence','Current supplied source/schema/scope evidence supporting explanation')
+  else:unchecked.append(dict(scope=d['id'],material=True,reason=d['why']))
+  conflict_dispositions.append(dict(id=d['id'],disposition=d['disposition'],why=d['why'],resolved_evidence=refs))
+ if set(conflict_seen)!=set(conflict_map) or len(conflict_seen)!=len(set(conflict_seen)):error('INCOMPLETE_CONFLICT_REVIEW','$.conflict_review','Every pending review conflict exactly once')
  assessment=raw['assessment']
  if assessment=='APPROVE':
   if issues or questions or unresolved or any(x['disposition']!='SUPPORTED' for x in assessments):error('DECISION_ISSUE_CONTRADICTION','$.assessment','APPROVE requires no code issues, questions or unsupported changes')
   if set(gap_seen)!=set(gap_map):error('UNASSESSED_RETRIEVAL_GAP','$.gap_review','Every supplied G ID explicitly assessed')
   if any(x['material'] for x in unchecked):error('DECISION_ISSUE_CONTRADICTION','$.assessment','Material uncertainty prevents APPROVE')
+ if assessment=='REVISE' and not (issues or questions or unresolved or any(x['material'] for x in unchecked) or any(x.get('blocking') for x in (request_body or {}).get('deterministic_findings',[]))):error('REVISION_NEEDS_FEEDBACK','$.assessment','Describe supported issues or explicit unresolved information; never force a rewrite')
  if assessment=='REJECT' and not issues:error('DECISION_ISSUE_CONTRADICTION','$.assessment','REJECT requires an actionable code issue')
  if assessment=='HUMAN_REVIEW_REQUIRED' and not (questions or unresolved or any(x['material'] for x in unchecked)):error('DECISION_ISSUE_CONTRADICTION','$.assessment','Describe a context question or unresolved change/gap; code-only issues use REJECT')
  # Software-owned prior reconciliation. Stable IDs use description + immutable
@@ -272,7 +299,19 @@ def validate_compact_review(response,c,context,max_issues=12,*,previous=None,cha
  context_assessments=[dict(finding_key=finding_map[a],disposition='REPAIRABLE_CODE',reason=x['reason']) for x in issues for a in x['addresses']]
  for q in questions:unchecked.append(dict(scope=q['missing'],material=True,reason=q['why']))
  if unresolved:unchecked.append(dict(scope='Unresolved change assessment',material=True,reason='Uncertainty is not code-repair permission'))
- obj=dict(assessment=assessment,decision={'APPROVE':'ACCEPT','HUMAN_REVIEW_REQUIRED':'UNRESOLVED','REJECT':'REJECT'}[assessment],issues=issues,questions=questions,question_dispositions=question_dispositions,prior_context_questions=copy.deepcopy(prior_questions),change_assessments=assessments,reconciliations=reconciliations,unchecked=unchecked,material_unchecked=[x for x in unchecked if x['material']],evidence_requests=requests,context_assessments=context_assessments,candidate_version=c.version,candidate_sha256=c.sha256,review_request_id=(request_body or {}).get('review_request_id'),model_response=copy.deepcopy(raw),software_owned_metadata=True)
+ if iterative and issue_map:
+  seen=[];reconciliations=[]
+  for i,d in enumerate(raw.get('issue_review',[])):
+   path='$.issue_review['+str(i)+']';seen.append(d['id']);refs=references(d['evidence'],path+'.evidence')
+   if not any(r['role'] in ['OBLIGATION','REPRESENTATION','POPULATION_ASSUMPTION'] for r in refs):error('ISSUE_DISPOSITION_NEEDS_EVIDENCE',path+'.evidence','Supplied source/schema/scope evidence supporting explanation')
+   if d['disposition']=='STILL_PRESENT' and not issues:error('PERSISTENCE_NEEDS_CURRENT_ISSUE',path,'Current supported issue with exact current code location')
+   if d['disposition']=='UNASSESSABLE':
+    unchecked.append(dict(scope=d['id'],material=True,reason=d['why']))
+    if assessment=='APPROVE':error('UNRESOLVED_PRIOR_ISSUE_APPROVAL',path,'Cannot approve unassessable prior issue')
+   if assessment=='APPROVE' and d['disposition'] not in ['RESOLVED','WITHDRAWN']:error('UNRESOLVED_PRIOR_ISSUE_APPROVAL',path,'Supported resolution/withdrawal before approval')
+   reconciliations.append(dict(issue_id=issue_map[d['id']],state={'RESOLVED':'RESOLVED','WITHDRAWN':'RESOLVED','STILL_PRESENT':'PERSISTENT','UNASSESSABLE':'UNASSESSABLE'}[d['disposition']],reason=d['why'],resolved_evidence=refs))
+  if set(seen)!=set(issue_map) or len(seen)!=len(set(seen)):error('INCOMPLETE_PRIOR_ISSUE_REVIEW','$.issue_review','Every supplied prior I ID exactly once')
+ obj=dict(conflict_dispositions=conflict_dispositions,assessment=assessment,decision={'APPROVE':'ACCEPT','HUMAN_REVIEW_REQUIRED':'UNRESOLVED','REJECT':'REJECT','REVISE':'REJECT'}[assessment],issues=issues,questions=questions,question_dispositions=question_dispositions,prior_context_questions=copy.deepcopy(prior_questions),change_assessments=assessments,reconciliations=reconciliations,unchecked=unchecked,material_unchecked=[x for x in unchecked if x['material']],evidence_requests=requests,context_assessments=context_assessments,candidate_version=c.version,candidate_sha256=c.sha256,review_request_id=(request_body or {}).get('review_request_id'),model_response=copy.deepcopy(raw),software_owned_metadata=True)
  return obj,audit,errors
 
 # Legacy parsing is retained only to replay explicitly offline regression controls.

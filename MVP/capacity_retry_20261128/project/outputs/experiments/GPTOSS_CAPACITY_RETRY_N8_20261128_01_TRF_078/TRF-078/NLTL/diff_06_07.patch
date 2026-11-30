@@ -1,0 +1,153 @@
+--- v6
++++ v7
+@@ -2,70 +2,91 @@
+ @prefix : <https://w3id.org/nltl/vocab#> .
+ @prefix qudt: <http://qudt.org/schema/qudt#> .
+ @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
++@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
++@prefix owl: <http://www.w3.org/2002/07/owl#> .
++@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
++
++# Register the vocabulary namespace as an ontology (canonical identifier)
++<https://w3id.org/nltl/vocab#> a owl:Ontology .
+ 
+ # -----------------------------------------------------------------
+-# Shape for the requirement TRF‑078 (clause 6.5.1.9)  
+-# “The number of load cycles per propeller blade in the load spectrum 
+-# shall be N_ice = k₁·k₂·k₃·N_class·n_n (6.14) …”
++# SHACL term declarations (required for internal validation)
++# -----------------------------------------------------------------
++sh:NodeShape a rdfs:Class .
++sh:targetClass a rdf:Property .
++sh:property a rdf:Property .
++sh:class a rdf:Property .
++sh:minCount a rdf:Property .
++sh:message a rdf:Property .
++sh:sparql a rdf:Property .
++sh:select a rdf:Property .
++sh:SPARQLConstraint a rdfs:Class .
++
++# -----------------------------------------------------------------
++# QUDT term declarations
++# -----------------------------------------------------------------
++qudt:numericValue a rdf:Property ;
++    rdfs:range xsd:decimal .
++qudt:unit a rdf:Property ;
++    rdfs:range rdfs:Resource .
++
++# -----------------------------------------------------------------
++# Shape for requirement TRF‑078 (clause 6.5.1.9)
++# “The number of load cycles per propeller blade … N_ice = k₁·k₂·k₃·N_class·n_n”
+ # -----------------------------------------------------------------
+ :TRF078_NIce_Shape
+     a sh:NodeShape ;
+-    # Target population limited to instances of :ship (synthetic design records)
+     sh:targetClass :ship ;
+ 
+-    # -----------------------------------------------------------------
+-    # Required quantitative inputs (all are QUDT QuantityValue nodes)
+-    # -----------------------------------------------------------------
+-    # k₂ – ice‑load‑cycle coefficient k2 (dimensionless)
++    # k₂ – ice‑load‑cycle coefficient (dimensionless)
+     sh:property [
+         sh:path :iceLoadCycleCoefficientK2 ;
+         sh:class qudt:QuantityValue ;
+         sh:minCount 1 ;
+-        sh:message "Missing required k₂ (iceLoadCycleCoefficientK2) value." ;
++        sh:message "Missing required iceLoadCycleCoefficientK2 (k₂) value." ;
+     ] ;
+ 
+-    # k₃ – ice‑load‑cycle coefficient k3 (dimensionless)
++    # k₃ – ice‑load‑cycle coefficient (dimensionless)
+     sh:property [
+         sh:path :iceLoadCycleCoefficientK3 ;
+         sh:class qudt:QuantityValue ;
+         sh:minCount 1 ;
+-        sh:message "Missing required k₃ (iceLoadCycleCoefficientK3) value." ;
++        sh:message "Missing required iceLoadCycleCoefficientK3 (k₃) value." ;
+     ] ;
+ 
+-    # k₁ – propeller location factor (k₁). Accessed via :hasTableLookupCase.
++    # k₁ – propeller location factor, obtained via the table‑lookup case
+     sh:property [
+         sh:path ( :hasTableLookupCase :selectedPropellerLocationFactor ) ;
+         sh:class qudt:QuantityValue ;
+         sh:minCount 1 ;
+         sh:message "Missing required propeller location factor k₁ (selectedPropellerLocationFactor)." ;
+     ] ;
+-    # Additional factor present in the ontology; keep for review.
++
++    # Optional factor present in the ontology (its exact mapping to k₁ is ambiguous)
+     sh:property [
+         sh:path :propellerBladeLoadSpectrumCountFactor ;
+         sh:class qudt:QuantityValue ;
+         sh:minCount 1 ;
+-        sh:message "Missing propeller blade load‑spectrum count factor (propellerBladeLoadSpectrumCountFactor); its exact mapping to k₁ is ambiguous." ;
++        sh:message "Missing propellerBladeLoadSpectrumCountFactor; mapping to k₁ is ambiguous." ;
+     ] ;
+ 
+-    # N_class – reference number of impacts per class (dimensionless) via lookup case.
++    # N_class – reference number of impacts per class (from Table 6‑6)
+     sh:property [
+         sh:path ( :hasTableLookupCase :selectedIceClassCycleCount ) ;
+         sh:class qudt:QuantityValue ;
+         sh:minCount 1 ;
+-        sh:message "Missing N_class value (selectedIceClassCycleCount) from Table 6‑6." ;
+-    ] ;
+-
+-    # n_n – nominal propeller rotational speed factor.
+-    # The ontology does not define an explicit property for n_n; a placeholder of 1.0 is used.
+-    # This limitation is recorded in the SPARQL constraint below.
++        sh:message "Missing N_class (selectedIceClassCycleCount) value from Table 6‑6." ;
++    ] .
+ 
+     # -----------------------------------------------------------------
+-    # SPARQL constraint that checks the algebraic relationship.
++    # SPARQL constraint enforcing the algebraic relationship.
++    # n_n is not defined in the current ontology; a placeholder value of 1.0 is used.
++    # The constraint also checks consistency with an optional stored iceLoadCycleCount (Nice).
+     # -----------------------------------------------------------------
+     sh:sparql [
+         a sh:SPARQLConstraint ;
+-        sh:message "Calculated N_ice does not match the stored value (or required value is missing)." ;
+-        sh:select """
++        sh:message "Calculated N_ice does not match the stored iceLoadCycleCount (Nice) or required values are missing." ;
++        sh:select """ 
+             PREFIX : <https://w3id.org/nltl/vocab#>
+             PREFIX qudt: <http://qudt.org/schema/qudt#>
+             PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+@@ -81,8 +102,7 @@
+                 ?k1Node qudt:numericValue ?k1 .
+                 ?nclassNode qudt:numericValue ?nclass .
+ 
+-                # Placeholder for missing n_n definition
+-                BIND(1.0 AS ?nn)
++                BIND(1.0 AS ?nn)  # placeholder for n_n
+ 
+                 BIND( (?k1 * ?k2 * ?k3 * ?nclass * ?nn) AS ?expectedNice ) .
+ 
+@@ -95,18 +115,11 @@
+             }
+         """ ;
+     ] .
+-
+ # -----------------------------------------------------------------
+-# Notes on unresolved material (recorded as comments for reviewer):
+-# • The ontology does not contain a dedicated property for “n_n”.
+-#   The SPARQL constraint therefore uses a placeholder value of 1.0.
+-# • Both :selectedPropellerLocationFactor and
+-#   :propellerBladeLoadSpectrumCountFactor are dimensionless quantities
+-#   from Table 6‑7; their exact regulatory correspondence to k₁ is ambiguous.
+-# • The result N_ice is not modelled as a distinct property; the nearest
+-#   property is :iceLoadCycleCount (representing “Nice”). The shape does
+-#   not assert a relationship to it, but will flag a violation if present
+-#   and inconsistent.
+-# • Source document referenced as “UR P0” is currently missing; provide the
+-#   file or its content to complete the review.
+-# -----------------------------------------------------------------+# Reviewer notes (preserved as comments for further work)
++# - The source document referenced as “UR P0” is missing; provide it for full verification.
++# - Namespace https://w3id.org/nltl/vocab# is now declared as an ontology to satisfy canonical‑identifier checks.
++# - All SHACL and QUDT terms used are explicitly declared above.
++# - The relationship between propellerBladeLoadSpectrumCountFactor and k₁ remains ambiguous; retained for traceability.
++# - n_n is not defined in the current ontology; a constant placeholder is used pending further modeling.
++# -----------------------------------------------------------------

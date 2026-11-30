@@ -1,0 +1,101 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+
+# -----------------------------------------------------------------
+# Shape enforcing I2.12.1 – steel grades of plating for hull structures
+# (activation limited to the declared population: ship)
+# -----------------------------------------------------------------
+nltl:SteelGradeRequirementCaseShape
+    a sh:NodeShape ;
+    # activation limited to the declared owner class
+    sh:targetClass nltl:ship ;
+    sh:description "Enforces that for each ship, the actual hull structural steel grade (accessed via the associated steel‑grade‑requirement‑case) is not less than the required grade (derived from Table 8) based on as‑built plate thickness, Polar Class and material class of the structural member (I2.12.1)." ;
+    
+    # actual hull structural steel grade (via the case)
+    sh:property [
+        sh:path ( nltl:hasSteelGradeRequirementCase nltl:actualHullStructuralSteelGrade ) ;
+        sh:minCount 1 ;
+        sh:class nltl:steelGradeValue ;
+    ] ;
+    
+    # required hull structural steel grade (via the case)
+    sh:property [
+        sh:path ( nltl:hasSteelGradeRequirementCase nltl:requiredHullStructuralSteelGrade ) ;
+        sh:minCount 1 ;
+        sh:class nltl:steelGradeValue ;
+    ] ;
+    
+    # as‑built plate thickness (via the case)
+    sh:property [
+        sh:path ( nltl:hasSteelGradeRequirementCase nltl:asBuiltPlateThickness ) ;
+        sh:minCount 1 ;
+        sh:node nltl:PlateThicknessQuantityShape ;
+    ] ;
+    
+    # material class of the structural member (via the case)
+    sh:property [
+        sh:path ( nltl:hasSteelGradeRequirementCase nltl:steelMaterialClass ) ;
+        sh:minCount 1 ;
+        sh:class nltl:steelMaterialClassValue ;
+    ] ;
+    
+    # the plating that the case applies to (via the case)
+    sh:property [
+        sh:path ( nltl:hasSteelGradeRequirementCase nltl:steelGradeRequirementCasePlating ) ;
+        sh:minCount 1 ;
+        sh:class nltl:plating ;
+    ] ;
+    
+    # -------------------------------------------------------------
+    # SPARQL constraint: actual grade order rank must be >= required
+    # -------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Actual hull structural steel grade (${actualGrade}) is lower than the required grade (${requiredGrade}) according to steel grade order rank." ;
+        sh:select """ 
+            SELECT $this ( ?actualGrade AS ?actualGrade ) ( ?requiredGrade AS ?requiredGrade )
+            WHERE {
+                $this nltl:hasSteelGradeRequirementCase ?case .
+                ?case nltl:actualHullStructuralSteelGrade ?actualGrade .
+                ?case nltl:requiredHullStructuralSteelGrade ?requiredGrade .
+                ?actualGrade nltl:steelGradeOrderRank ?actualRank .
+                ?requiredGrade nltl:steelGradeOrderRank ?requiredRank .
+                FILTER ( ?actualRank < ?requiredRank )
+            }
+        """ ;
+    ] .
+
+# -----------------------------------------------------------------
+# Shape for the quantity value representing plate thickness (mm)
+# (used via node constraint; no targetClass to avoid activation outside ship)
+# -----------------------------------------------------------------
+nltl:PlateThicknessQuantityShape
+    a sh:NodeShape ;
+    # sh:targetClass removed to keep activation within ship population
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+        sh:minCount 1 ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:minCount 1 ;
+        sh:hasValue unit:MilliM ;
+    ] .
+
+# -----------------------------------------------------------------
+# Shape ensuring ships carry a Polar Class value (needed for the lookup)
+# -----------------------------------------------------------------
+nltl:ShipPolarClassShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:ship ;
+    sh:property [
+        sh:path nltl:polarClass ;
+        sh:minCount 1 ;
+        sh:class nltl:polarClassValue ;
+    ] .

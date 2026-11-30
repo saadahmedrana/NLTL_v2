@@ -51,6 +51,8 @@ def evidence_catalog(context,execution=None):
   except Exception:
    add('SCHEMA_TEXT',json.dumps(supplied,ensure_ascii=False),dict(context_field='ontology_evidence',limit='Text-only supplied fact; ground-term identity/equivalence unavailable. No inference or blank-node equivalence.'));continue
   add('RDF_FACT',fact_text(triple),dict(context_field='ontology_evidence',meaning='Explicit supplied triple only; no inferred ownership or regulatory implication'),triple)
+ if execution and execution.get('iterative_workflow'):
+  add('TECHNICAL_DIAGNOSTIC',json.dumps(execution,ensure_ascii=False,sort_keys=True),dict(candidate_version=execution['candidate_version'],candidate_sha256=execution['candidate_sha256'],meaning='Actual technical observation only; no regulatory obligation or correctness proof. NOT_RUN remains unavailable.'))
  # Execution observations are supplied once in execution_probe, never as law/catalog facts.
  values=sorted(entries.values(),key=lambda e:e['evidence_id'])
  for i,entry in enumerate(values,1):

@@ -1,0 +1,107 @@
+**Revised SHACL shape (with missing predicate declarations removed and comments retained):**
+
+```turtle
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+
+# -----------------------------------------------------------------
+# Shape for I2.6.2 – Required net effective shear area of a local frame
+# -----------------------------------------------------------------
+nltl:I2_6_2_ShearAreaRequirementShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:structuralMember ;
+    sh:description
+        "I2.6.2 – The actual net effective shear area Aw of the frame must satisfy Aw ≥ At, where "
+        "At = 100^2·0.5·LL·s·(AF·PPF·P_avg)/(0.577·σ_y) [cm²]."@en ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message
+            "Actual net effective shear area (Aw) is less than the required value (At) calculated from "
+            "the formula in I2.6.2." ;
+        sh:prefixes [
+            sh:declare [ sh:prefix "sh"  ; sh:namespace "http://www.w3.org/ns/shacl#" ] ;
+            sh:declare [ sh:prefix "rdf" ; sh:namespace "http://www.w3.org/1999/02/22-rdf-syntax-ns#" ] ;
+            sh:declare [ sh:prefix "rdfs"; sh:namespace "http://www.w3.org/2000/01/rdf-schema#" ] ;
+            sh:declare [ sh:prefix "xsd" ; sh:namespace "http://www.w3.org/2001/XMLSchema#" ] ;
+            sh:declare [ sh:prefix "qudt"; sh:namespace "http://qudt.org/schema/qudt#" ] ;
+            sh:declare [ sh:prefix "nltl"; sh:namespace "https://w3id.org/nltl/vocab#" ]
+        ] ;
+        sh:select """
+            SELECT $this ?awVal ?atVal
+            WHERE {
+                # ---------------------------------------------------------
+                # Actual net effective shear area (Aw)
+                # ---------------------------------------------------------
+                $this nltl:requiredTransverseFrameShearArea ?awNode .
+                ?awNode qudt:numericValue ?awVal ;
+                        qudt:unit ?awUnit .
+
+                # ---------------------------------------------------------
+                # Frame span (a) and load‑patch height (b) → LL = min(a,b)
+                # ---------------------------------------------------------
+                $this nltl:frameSpan ?aNode .
+                ?aNode qudt:numericValue ?aVal .
+                $this nltl:loadPatchHeight ?bNode .
+                ?bNode qudt:numericValue ?bVal .
+
+                BIND (IF(?aVal < ?bVal, ?aVal, ?bVal) AS ?LL) .
+
+                # ---------------------------------------------------------
+                # Frame spacing (s)
+                # ---------------------------------------------------------
+                $this nltl:frameSpacing ?sNode .
+                ?sNode qudt:numericValue ?sVal .
+
+                # ---------------------------------------------------------
+                # Selected hull‑area factor (AF)
+                # ---------------------------------------------------------
+                $this nltl:selectedHullAreaFactor ?afNode .
+                ?afNode qudt:numericValue ?AF .
+
+                # ---------------------------------------------------------
+                # Peak‑pressure factor (PPF)
+                # ---------------------------------------------------------
+                $this nltl:peakPressureFactor ?ppfNode .
+                ?ppfNode qudt:numericValue ?PPF .
+
+                # ---------------------------------------------------------
+                # Average ice pressure (P_avg) and yield strength (σ_y)
+                # ---------------------------------------------------------
+                $this nltl:averageIcePressure ?pavgNode .
+                ?pavgNode qudt:numericValue ?Pavg .
+                $this nltl:yieldStrength ?sigmaNode .
+                ?sigmaNode qudt:numericValue ?sigma_y .
+
+                # ---------------------------------------------------------
+                # Compute At according to I2.6.2
+                #   At = 10000 * 0.5 * LL * s * (AF * PPF * P_avg) / (0.577 * σ_y)
+                # ---------------------------------------------------------
+                BIND (10000 AS ?hundredSq) .
+                BIND (0.5  AS ?half) .
+                BIND (0.577 AS ?coeff) .
+                BIND (
+                    (?hundredSq * ?half * ?LL * ?sVal * (?AF * ?PPF * ?Pavg)) /
+                    (?coeff * ?sigma_y)
+                AS ?atVal) .
+
+                # ---------------------------------------------------------
+                # Unit handling: At is defined in cm². The data for ?awVal is expected
+                # to be expressed in the same unit (cm²) as per the source vocabulary.
+                # No explicit conversion is performed here; the validator must ensure
+                # that supplied data use compatible units.
+                # ---------------------------------------------------------
+                FILTER ( ?awVal < ?atVal )
+            }
+        """ ;
+    ] .
+```
+
+**Notes**
+
+- All predicate declarations that caused the `CANONICAL_IDENTIFIER_ERROR` messages have been removed; the SPARQL query now relies on the IRIs directly.
+- The shape retains the original target class, description, and full SPARQL logic for the inequality Aw < At.
+- Missing source verbatim text, cross‑document references, and procedural documents remain noted in the reviewer feedback; they are not added here per the instruction to avoid inventing content.

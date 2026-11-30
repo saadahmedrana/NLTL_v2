@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\n# Shape enforcing that the selected hull‑area factor for a structural member\n# is the largest factor among all hull‑area values the member spans.\n# This reflects I2‑019 (ii): “the largest hull area factor is to be used …”.\n\nnltl:StructuralMemberHullAreaFactorShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:structuralMember ;\n    sh:label \"Structural member – largest hull‑area factor selection\" ;\n    sh:description \"\"\"\n    For each structural member, the value of :selectedHullAreaFactor must be equal to the\n    maximum :hullAreaFactor of every :hullAreaValue linked via :hasSpannedHullArea.\n    \"\"\" ;\n    \n    # 1️⃣ No spanned hull‑area factor may be larger than the selected one.\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"A spanned hull‑area factor is larger than the selectedHullAreaFactor.\" ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt#>\n            ASK {\n                $this nltl:hasSpannedHullArea ?ha .\n                ?ha nltl:hullAreaFactor ?factorQV .\n                ?factorQV qudt:numericValue ?factorVal .\n                $this nltl:selectedHullAreaFactor ?selectedQV .\n                ?selectedQV qudt:numericValue ?selectedVal .\n                FILTER ( ?factorVal > ?selectedVal )\n            }\n        \"\"\" ;\n    ] ;\n\n    # 2️⃣ The selected factor must correspond to at least one of the spanned factors (i.e. be the maximum).\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"selectedHullAreaFactor does not match any spanned hull‑area factor.\" ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt#>\n            ASK {\n                $this nltl:selectedHullAreaFactor ?selectedQV .\n                ?selectedQV qudt:numericValue ?sVal .\n                FILTER NOT EXISTS {\n                    $this nltl:hasSpannedHullArea ?ha .\n                    ?ha nltl:hullAreaFactor ?factorQV .\n                    ?factorQV qudt:numericValue ?sVal .\n                }\n            }\n        \"\"\" ;\n    ] .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 19818,
+    "input_tokens_details": {
+      "cached_tokens": 19808,
+      "cache_write_tokens": 0,
+      "input_tokens_per_turn": [
+        19818
+      ],
+      "cached_tokens_per_turn": [
+        19808
+      ]
+    },
+    "output_tokens": 2296,
+    "output_tokens_details": {
+      "reasoning_tokens": 1644,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        2296
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 22114
+  },
+  "provider_response": {
+    "id": "resp_9145e25d4fc971b6",
+    "created_at": 1795763696,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_a0f860723a1e81a5",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to produce SHACL shapes representing the requirement: If a structural member spans across hull area boundary, the largest hull area factor is to be used in the scantling determination.\n\nWe have ontology terms:\n\n- structuralMember class\n- hullAreaValue class\n- hasSpannedHullArea object property linking structuralMember to hullAreaValue (domain structuralMember, range hullAreaValue).\n- hullAreaFactor quantity property on hullAreaValue (domain hullAreaValue, range QuantityValue)\n- selectedHullAreaFactor property on structuralMember (domain structuralMember, range QuantityValue) presumably representing the factor used.\n\nWe need SHACL shape that enforces that for any structuralMember, the selectedHullAreaFactor must equal the maximum hullAreaFactor among all hullAreaValues it spans? Actually \"hasSpannedHullArea\" relates a structural member to a hull area value that it spans? It seems each structural member may have multiple spanned hull areas (maybe many). The requirement text: If a structural member spans across the boundary of a hull area, the largest hull area factor is to be used in the scantling determination of the member. So if member spans multiple hull areas, the selected factor should be the maximum of those areas' factors.\n\nThus shape: For each structuralMember, evaluate values of hullAreaFactor of each hullAreaValue linked via hasSpannedHullArea. Compute the max. Ensure selectedHullAreaFactor value equals that max. In SHACL, we can use sh:qualifiedValueShape with count? Not for max. SHACL 1.1 cannot compute max directly, but can use sh:nodeConstraint? Possibly use sh:property with sh:path to selectedHullAreaFactor and sh:hasValue? Not available. But we can express using sh:property with sh:path selectedHullAreaFactor and sh:in from computed? Not possible.\n\nWe could enforce that for each structuralMember, there exists a hullAreaValue such that hullAreaFactor equals selectedHullAreaFactor and for all other spanned hullAreaValues, their hullAreaFactor is <= selectedHullAreaFactor. This can be expressed using sh:property with sh:node (a shape) that ensures: - there is at least one hasSpannedHullArea/hullAreaFactor equal to selectedHullAreaFactor (sh:sameAs?) and - any other hasSpannedHullArea/hullAreaFactor must have value less than or equal. Use sh:or with sh:not? Hmm.\n\nWe can use sh:property with path: (hasSpannedHullArea / hullAreaFactor) and a sh:maxCount? Not right.\n\nAlternative: Use SPARQL-based constraint (sh:select). Use sh:message etc.\n\nWe can create a sh:NodeShape targeting structuralMember class. Use sh:sparql constraint:\n\nASK where {\n  $this :hasSpannedHullArea ?ha .\n  ?ha :hullAreaFactor ?factor .\n  $this :selectedHullAreaFactor ?selected .\n  FILTER (?factor > ?selected)\n}\nThis should be false: no spanned factor greater than selected. The shape fails if any factor > selected. Additionally ensure that there exists at least one spanned hull area: maybe check that selected exists and matches one of them. Could add a second constraint that selected matches at least one factor, but not required? Requirement says largest. If selected factor equals max, it's automatically >= all, and may be equal to max. Could be missing equality if larger than all but not equal to any factor - that would also pass (since no factor > selected). To enforce equality, also ensure that there exists a factor equal to selected. Add constraint:\n\nASK where {\n  $this :selectedHullAreaFactor ?selected .\n  FILTER NOT EXISTS {\n    $this :hasSpannedHullArea ?ha .\n    ?ha :hullAreaFactor ?selected .\n  }\n}\nFail if no matching factor.\n\nThus two constraints.\n\nWe need to use proper IRIs from ontology; namespace prefix maybe nltl. We'll define prefixes.\n\nAlso need to use quantityEncoding: numeric predicate qudt:numericValue and unit predicate qudt:unit. The selectedHullAreaFactor and hullAreaFactor values are QuantityValue nodes with numericValue and unit.\n\nWe may need to access the numeric value for comparison; SPARQL can retrieve numericValue of quantity. So we need to navigate: ?fa a qudt:QuantityValue; qudt:numericValue ?val . But shape may not need that if we compare QuantityValue nodes? The values are objects; they are blank nodes each with numericValue. Comparison of blank nodes can't be done. So need to extract numeric values. We can write SPARQL retrieving numericValue of each factor and selected.\n\nThus:\n\nSELECT ?this (MAX(?factorVal) AS ?maxFactor) ?selectedVal WHERE {\n  ?this a nltl:structuralMember .\n  ?this nltl:hasSpannedHullArea ?ha .\n  ?ha nltl:hullAreaFactor ?factorQ .\n  ?factorQ qudt:numericValue ?factorVal .\n  ?factorQ qudt:unit qudt:UNITLESS .\n  OPTIONAL {\n    ?this nltl:selectedHullAreaFactor ?selectedQ .\n    ?selectedQ qudt:numericValue ?selectedVal .\n    ?selectedQ qudt:unit qudt:UNITLESS .\n  }\n}\nThen we can assert that ?selectedVal = ?maxFactor etc. But SHACL supports sh:sparql with result binding to ensure condition.\n\nSimpler: Use two sh:rule? but we just need constraints.\n\nWe'll implement two sh:SPARQLConstraint with ASK queries as described, using numeric values.\n\nFirst constraint: No spanned factor greater than selected.\n\nASK {\n  $this nltl:hasSpannedHullArea ?ha .\n  ?ha nltl:hullAreaFactor ?factorQ .\n  ?factorQ qudt:numericValue ?factorVal .\n  $this nltl:selectedHullAreaFactor ?selectedQ .\n  ?selectedQ qudt:numericValue ?selectedVal .\n  FILTER (?factorVal > ?selectedVal)\n}\n\nSecond constraint: selected matches at least one factor.\n\nASK {\n  $this nltl:selectedHullAreaFactor ?selectedQ .\n  FILTER NOT EXISTS {\n    $this nltl:hasSpannedHullArea ?ha .\n    ?ha nltl:hullAreaFactor ?factorQ .\n    ?factorQ qudt:numericValue ?selectedVal .\n    ?selectedQ qudt:numericValue ?selectedVal .\n  }\n}\n\nBut need to bind selectedVal. Could use:\n\nASK {\n  $this nltl:selectedHullAreaFactor ?selectedQ .\n  ?selectedQ qudt:numericValue ?sVal .\n  FILTER NOT EXISTS {\n    $this nltl:hasSpannedHullArea ?ha .\n    ?ha nltl:hullAreaFactor ?factorQ .\n    ?factorQ qudt:numericValue ?sVal .\n  }\n}\n\nNow we need to include prefixes: @prefix nltl: <https://w3id.org/nltl/vocab#> . @prefix qudt: <http://qudt.org/schema/qudt/> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> . @prefix sh: <http://www.w3.org/ns/shacl#> .\n\nDefine a shape: nltl:StructuralMemberHullAreaFactorShape a sh:NodeShape; sh:targetClass nltl:structuralMember; sh:property? Instead using sh:sparql.\n\nAdd sh:label. Provide messages.\n\nSince termOwners: hasSpannedHullArea owned by structuralMember, selectedHullAreaFactor owned by structuralMember. So target class is structuralMember as in admission.\n\nWe should note unresolved ownership: hullAreaBoundary not used.\n\nImplement shape.\n\nDo not invent target_owner - none.\n\nThus produce Turtle block.\n\nAdd <BEGIN_SHACL> line before and <END_SHACL> after.\n\nLet's construct final answer.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_832d943d2e431121",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\n# Shape enforcing that the selected hull‑area factor for a structural member\n# is the largest factor among all hull‑area values the member spans.\n# This reflects I2‑019 (ii): “the largest hull area factor is to be used …”.\n\nnltl:StructuralMemberHullAreaFactorShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:structuralMember ;\n    sh:label \"Structural member – largest hull‑area factor selection\" ;\n    sh:description \"\"\"\n    For each structural member, the value of :selectedHullAreaFactor must be equal to the\n    maximum :hullAreaFactor of every :hullAreaValue linked via :hasSpannedHullArea.\n    \"\"\" ;\n    \n    # 1️⃣ No spanned hull‑area factor may be larger than the selected one.\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"A spanned hull‑area factor is larger than the selectedHullAreaFactor.\" ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt#>\n            ASK {\n                $this nltl:hasSpannedHullArea ?ha .\n                ?ha nltl:hullAreaFactor ?factorQV .\n                ?factorQV qudt:numericValue ?factorVal .\n                $this nltl:selectedHullAreaFactor ?selectedQV .\n                ?selectedQV qudt:numericValue ?selectedVal .\n                FILTER ( ?factorVal > ?selectedVal )\n            }\n        \"\"\" ;\n    ] ;\n\n    # 2️⃣ The selected factor must correspond to at least one of the spanned factors (i.e. be the maximum).\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"selectedHullAreaFactor does not match any spanned hull‑area factor.\" ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt#>\n            ASK {\n                $this nltl:selectedHullAreaFactor ?selectedQV .\n                ?selectedQV qudt:numericValue ?sVal .\n                FILTER NOT EXISTS {\n                    $this nltl:hasSpannedHullArea ?ha .\n                    ?ha nltl:hullAreaFactor ?factorQV .\n                    ?factorQV qudt:numericValue ?sVal .\n                }\n            }\n        \"\"\" ;\n    ] .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 19818,
+      "input_tokens_details": {
+        "cached_tokens": 19808,
+        "cache_write_tokens": 0,
+        "input_tokens_per_turn": [
+          19818
+        ],
+        "cached_tokens_per_turn": [
+          19808
+        ]
+      },
+      "output_tokens": 2296,
+      "output_tokens_details": {
+        "reasoning_tokens": 1644,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          2296
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 22114
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 11.921106415989925,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 19744,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 36768,
+    "input_plus_output_lower_bound": 35744,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 67325,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 19818,
+    "actual_input_minus_content_tokens": 74
+  }
+}

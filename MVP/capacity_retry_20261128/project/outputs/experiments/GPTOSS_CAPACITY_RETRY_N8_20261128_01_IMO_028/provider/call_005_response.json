@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n\n# Shape that applies to every ship and requires that the manual includes\n# a procedure for contacting emergency response providers.\nvocab:ShipEmergencyProviderProcedureShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:property [\n        sh:path vocab:emergencyProviderContactProcedurePresent ;\n        sh:datatype xsd:boolean ;\n        sh:minCount 1 ;\n        sh:hasValue true ;\n    ] .\n\n# Shape that records whether a ship is ice‑strengthened.\n# The boolean flag must be present but may be true or false.\nvocab:ShipIceStrengthenedProcedureShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:property [\n        sh:path vocab:shipIceStrengthened ;\n        sh:datatype xsd:boolean ;\n        sh:minCount 1 ;\n    ] .\n\n# Conditional shape: for ships where shipIceStrengthened = true,\n# the manual must also include a prolonged‑entrapment procedure.\nvocab:ShipProlongedEntrapmentProcedureShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:or (\n        # Case 1: ship is explicitly NOT ice‑strengthened (value false)\n        [\n            sh:property [\n                sh:path vocab:shipIceStrengthened ;\n                sh:hasValue false ;\n                sh:minCount 1 ;\n            ] ;\n        ]\n        # Case 2: shipIceStrengthened property is absent (no statement)\n        [\n            sh:property [\n                sh:path vocab:shipIceStrengthened ;\n                sh:maxCount 0 ;\n            ] ;\n        ]\n        # Case 3: ship is ice‑strengthened (true) and must have prolonged‑entrapment procedure\n        [\n            sh:property [\n                sh:path vocab:shipIceStrengthened ;\n                sh:hasValue true ;\n                sh:minCount 1 ;\n            ] ;\n            sh:property [\n                sh:path vocab:prolongedEntrapmentProcedurePresent ;\n                sh:datatype xsd:boolean ;\n                sh:minCount 1 ;\n                sh:hasValue true ;\n            ] ;\n        ]\n    ) .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 23547,
+    "input_tokens_details": {
+      "cached_tokens": 416,
+      "cache_write_tokens": 23120,
+      "input_tokens_per_turn": [
+        23547
+      ],
+      "cached_tokens_per_turn": [
+        416
+      ]
+    },
+    "output_tokens": 2489,
+    "output_tokens_details": {
+      "reasoning_tokens": 1968,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        2489
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 26036
+  },
+  "provider_response": {
+    "id": "resp_853bb17acf14bd24",
+    "created_at": 1795858515,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_9964b5a2c06cf033",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to revise SHACL code according to reviewer feedback. Also there is a technical diagnostic about unbounded/custom target route not supported by admission boundary. The feedback suggests using sh:targetSubjectsOf with qualifiedValueShape etc. But technical diagnostic says unbounded/custom target route not supported; we must avoid custom target not allowed. Admission requires use of declared owner_class under mandatory evaluation-only complete-population guard; do not request fixture identities or invent eligibility selectors. So using sh:targetSubjectsOf is a custom target? Actually sh:targetSubjectsOf is a standard SHACL target that selects subjects (instances) having the given predicate. That's allowed? The diagnostic earlier indicated \"Unbounded/custom target route not supported by this admission boundary\". The previous code used sh:targetClass and sh:targetObjectsOf which caused problem. Now they suggest sh:targetSubjectsOf which is also a target that selects subjects having a given predicate. Is that considered unbounded/custom? The admission: owner_class = ship. The allowed target is sh:targetClass vocab:ship (or maybe sh:targetObjectsOf could be allowed if range are ships, but not). The conditional shape should target ships where shipIceStrengthened = true; we can use sh:targetClass vocab:ship and then add a sh:property with sh:path vocab:shipIceStrengthened, sh:hasValue true, and then a sh:property for prolongedEntrapment? Actually can use sh:and or sh:if? SHACL doesn't have if; but we can use sh:property with sh:path vocab:shipIceStrengthened, sh:hasValue true, sh:qualifiedValueShape referencing shape requiring prolongedEntrapmentProcedure present. Could use sh:qualifiedValueShape within same property. The target would be ship class. That's acceptable (sh:targetClass). Then we can encode conditional requirement via qualified value shape.\n\nSo modify ShipProlongedEntrapmentProcedureShape: use sh:targetClass vocab:ship; define sh:property with path vocab:shipIceStrengthened, sh:hasValue true, sh:qualifiedValueShape for node shape that requires prolongedEntrapmentProcedurePresent true, and set qualifiedMinCount 1.\n\nThus no custom target. This should satisfy admission.\n\nImplement shapes:\n\nShipEmergencyProviderProcedureShape unchanged.\n\nShipIceStrengthenedProcedureShape unchanged (no hasValue).\n\nShipProlongedEntrapmentProcedureShape as described.\n\nWrite full SHACL Turtle.\n\nCheck syntax: sh:qualifiedValueShape expects a shape resource; we can define inline with bnode. Use sh:qualifiedMinCount 1.\n\nThus:\n\nvocab:ShipProlongedEntrapmentProcedureShape a sh:NodeShape ;\n  sh:targetClass vocab:ship ;\n  sh:property [\n    sh:path vocab:shipIceStrengthened ;\n    sh:hasValue true ;\n    sh:qualifiedValueShape [\n      a sh:NodeShape ;\n      sh:property [\n        sh:path vocab:prolongedEntrapmentProcedurePresent ;\n        sh:datatype xsd:boolean ;\n        sh:minCount 1 ;\n        sh:hasValue true ;\n      ] ;\n    ] ;\n    sh:qualifiedMinCount 1 ;\n  ] .\n\nThat ensures for ship where shipIceStrengthened true, the nested shape applies (i.e., must have prolongedEntrapmentProcedurePresent true). The outer property also ensures shipIceStrengthened must be true? Actually the shape requires shipIceStrengthened true (sh:hasValue true) to satisfy the property; but we want the requirement only when shipIceStrengthened true, not to require it to be true always. With this, if shipIceStrengthened false or missing, the property fails because sh:hasValue true not satisfied, causing shape to fail. That's not correct. We need conditional: If shipIceStrengthened true, then require prolongedEntrapmentProcedurePresent true. But we shouldn't require shipIceStrengthened true. Using qualifiedValueShape with sh:qualifiedMinCount 0? Better approach: Use sh:property with path shipIceStrengthened, and with sh:qualifiedValueShape that checks that if value is true then another property must hold. However SHACL cannot express conditional directly; can use sh:or: two alternative shapes: either shipIceStrengthened false (or not true) OR (shipIceStrengthened true AND prolongedEntrapmentProcedurePresent true). Simpler: use sh:or with two node shapes.\n\nDefine shape:\n\nvocab:ShipProlongedEntrapmentProcedureShape a sh:NodeShape ;\n  sh:targetClass vocab:ship ;\n  sh:or (\n    [   # not ice-strengthened\n        sh:property [\n            sh:path vocab:shipIceStrengthened ;\n            sh:maxCount 0 ; # no flag, or false?\n        ]\n    ]\n    [   # ice-strengthened with prolonged procedure\n        sh:property [\n            sh:path vocab:shipIceStrengthened ;\n            sh:hasValue true ;\n            sh:minCount 1 ;\n        ] ;\n        sh:property [\n            sh:path vocab:prolongedEntrapmentProcedurePresent ;\n            sh:datatype xsd:boolean ;\n            sh:minCount 1 ;\n            sh:hasValue true ;\n        ]\n    ]\n  ) .\n\nBut sh:maxCount 0 may enforce no value; better to allow false or missing: we can have a shape where shipIceStrengthened false or missing does not require prolongedEntrapmentProcedure. Could use sh:property with sh:path shipIceStrengthened, sh:hasValue true optional? Might be complex.\n\nAlternate: Use sh:property with sh:path shipIceStrengthened, sh:datatype xsd:boolean, sh:minCount 0 (allow missing), and then a sh:rule? Not.\n\nSimplify: Use sh:property for prolongedEntrapmentProcedurePresent with sh:if ? Not available.\n\nMaybe use sh:condition with sh:qualifiedValueShapes and sh:qualifiedMinCount 0? Not.\n\nBut we can use sh:property with sh:path shipIceStrengthened, sh:hasValue true, sh:qualifiedValueShape? Actually qualifiedValueShape applies to values of the property; each value that matches shape counts. So we can set qualifiedValueShape to a shape that requires prolongedEntrapmentProcedurePresent true. But the outer property does not require shipIceStrengthened to be present; qualifiedValueShape only checks those values that exist. However we also need sh:qualifiedMinCount to be 0? Actually we want if there's a value true, then require prolongedEntrapmentProcedurePresent true. But the qualified value shape could be defined to match the ship node? Wait qualifiedValueShape expects shape for each value (object) of the property, which is a literal boolean. That's not helpful.\n\nThus best is using sh:or with two scenarios: either not iceStrengthened (value false or absent) OR iceStrengthened true and prolongedEntrapment true. But representing \"false or absent\" can be done with a shape that has sh:property where shipIceStrengthened has maxCount 0 (no triple) OR has hasValue false. Could combine.\n\nSimplify: Use sh:or with:\n\n1) Ship where shipIceStrengthened false (or missing). Condition: either shipIceStrengthened not true. Could express as:\n\n[ sh:property [ sh:path vocab:shipIceStrengthened ; sh:hasValue false ; ] ]\nor\n[ sh:property [ sh:path vocab:shipIceStrengthened ; sh:maxCount 0 ; ] ]\n\n2) Ship where shipIceStrengthened true and prolongedEntrapmentProcedurePresent true.\n\nImplement both.\n\nThus shape:\n\nvocab:ShipProlongedEntrapmentProcedureShape a sh:NodeShape ;\n  sh:targetClass vocab:ship ;\n  sh:or (\n    # case not ice-strengthened (false or missing)\n    [\n      sh:property [\n        sh:path vocab:shipIceStrengthened ;\n        sh:hasValue false ;\n        sh:minCount 1 ;\n      ]\n    ]\n    [\n      sh:property [\n        sh:path vocab:shipIceStrengthened ;\n        sh:maxCount 0 ;\n      ]\n    ]\n    # case ice-strengthened true requires prolonged procedure\n    [\n      sh:property [\n        sh:path vocab:shipIceStrengthened ;\n        sh:hasValue true ;\n        sh:minCount 1 ;\n      ] ;\n      sh:property [\n        sh:path vocab:prolongedEntrapmentProcedurePresent ;\n        sh:datatype xsd:boolean ;\n        sh:minCount 1 ;\n        sh:hasValue true ;\n      ] ;\n    ]\n  ) .\n\nHowever sh:or expects list of shapes; each shape includes constraints. That's okay.\n\nBut maybe we can simplify: The requirement is that if shipIceStrengthened true then prolongedEntrapmentProcedurePresent true. So we can add a sh:property with sh:path prolongedEntrapmentProcedurePresent, sh:datatype xsd:boolean, sh:minCount 1, sh:if ? Not exists.\n\nAlternative: Use sh:sparql constraint with ASK query: ASK { ?this vocab:shipIceStrengthened true . FILTER NOT EXISTS { ?this vocab:prolongedEntrapmentProcedurePresent true } } then invert. But maybe too complex.\n\nGiven acceptance, we can keep simpler expression using sh:or as above.\n\nNeed to ensure syntax: sh:or ( [ ... ] [ ... ] [ ... ] )   . Each inner shape is a blank node with sh:property etc.\n\nWill this satisfy admission? The targetClass is ship, allowed.\n\nThe shapes preserve earlier shapes.\n\nNow produce final code.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_94c8856a4011aba5",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n\n# Shape that applies to every ship and requires that the manual includes\n# a procedure for contacting emergency response providers.\nvocab:ShipEmergencyProviderProcedureShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:property [\n        sh:path vocab:emergencyProviderContactProcedurePresent ;\n        sh:datatype xsd:boolean ;\n        sh:minCount 1 ;\n        sh:hasValue true ;\n    ] .\n\n# Shape that records whether a ship is ice‑strengthened.\n# The boolean flag must be present but may be true or false.\nvocab:ShipIceStrengthenedProcedureShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:property [\n        sh:path vocab:shipIceStrengthened ;\n        sh:datatype xsd:boolean ;\n        sh:minCount 1 ;\n    ] .\n\n# Conditional shape: for ships where shipIceStrengthened = true,\n# the manual must also include a prolonged‑entrapment procedure.\nvocab:ShipProlongedEntrapmentProcedureShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:or (\n        # Case 1: ship is explicitly NOT ice‑strengthened (value false)\n        [\n            sh:property [\n                sh:path vocab:shipIceStrengthened ;\n                sh:hasValue false ;\n                sh:minCount 1 ;\n            ] ;\n        ]\n        # Case 2: shipIceStrengthened property is absent (no statement)\n        [\n            sh:property [\n                sh:path vocab:shipIceStrengthened ;\n                sh:maxCount 0 ;\n            ] ;\n        ]\n        # Case 3: ship is ice‑strengthened (true) and must have prolonged‑entrapment procedure\n        [\n            sh:property [\n                sh:path vocab:shipIceStrengthened ;\n                sh:hasValue true ;\n                sh:minCount 1 ;\n            ] ;\n            sh:property [\n                sh:path vocab:prolongedEntrapmentProcedurePresent ;\n                sh:datatype xsd:boolean ;\n                sh:minCount 1 ;\n                sh:hasValue true ;\n            ] ;\n        ]\n    ) .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 23547,
+      "input_tokens_details": {
+        "cached_tokens": 416,
+        "cache_write_tokens": 23120,
+        "input_tokens_per_turn": [
+          23547
+        ],
+        "cached_tokens_per_turn": [
+          416
+        ]
+      },
+      "output_tokens": 2489,
+      "output_tokens_details": {
+        "reasoning_tokens": 1968,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          2489
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 26036
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 13.958274915989023,
+  "physical_call": 5,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 23473,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 40497,
+    "input_plus_output_lower_bound": 39473,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 85254,
+    "route": "targeted_repair",
+    "logical_dispatch_attempt": 5,
+    "actual_provider_input_tokens": 23547,
+    "actual_input_minus_content_tokens": 74
+  }
+}

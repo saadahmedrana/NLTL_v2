@@ -1,0 +1,82 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+
+nltl:I2_6_2_ShearAreaRequirementShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:structuralMember ;
+    sh:description "I2.6.2 – The actual net effective shear area Aw of the frame must satisfy Aw ≥ At, where At = 100^2·0.5·LL·s·(AF·PPF·P_avg)/(0.577·σ_y) [cm²]."@en ;
+    # ---- Declare all predicates used in the SPARQL constraint ----
+    sh:declare [ sh:property nltl:requiredTransverseFrameShearArea ] ;
+    sh:declare [ sh:property nltl:frameSpan ] ;
+    sh:declare [ sh:property nltl:loadPatchHeight ] ;
+    sh:declare [ sh:property nltl:frameSpacing ] ;
+    sh:declare [ sh:property nltl:selectedHullAreaFactor ] ;
+    sh:declare [ sh:property nltl:peakPressureFactor ] ;
+    sh:declare [ sh:property nltl:averageIcePressure ] ;
+    sh:declare [ sh:property nltl:yieldStrength ] ;
+    sh:declare [ sh:property qudt:numericValue ] ;
+    sh:declare [ sh:property qudt:unit ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Actual net effective shear area (Aw) is less than the required value (At) calculated from the formula in I2.6.2." ;
+        sh:prefixes [
+            sh:declare [ sh:prefix "sh"   ; sh:namespace "http://www.w3.org/ns/shacl#" ] ;
+            sh:declare [ sh:prefix "rdf"  ; sh:namespace "http://www.w3.org/1999/02/22-rdf-syntax-ns#" ] ;
+            sh:declare [ sh:prefix "rdfs" ; sh:namespace "http://www.w3.org/2000/01/rdf-schema#" ] ;
+            sh:declare [ sh:prefix "xsd"  ; sh:namespace "http://www.w3.org/2001/XMLSchema#" ] ;
+            sh:declare [ sh:prefix "qudt" ; sh:namespace "http://qudt.org/schema/qudt#" ] ;
+            sh:declare [ sh:prefix "nltl" ; sh:namespace "https://w3id.org/nltl/vocab#" ]
+        ] ;
+        sh:select """
+            SELECT $this ?awVal ?atVal
+            WHERE {
+                # Actual net effective shear area (Aw)
+                $this nltl:requiredTransverseFrameShearArea ?awNode .
+                ?awNode qudt:numericValue ?awVal ;
+                        qudt:unit ?awUnit .
+
+                # Frame span (a) and load‑patch height (b) → LL = min(a,b)
+                $this nltl:frameSpan ?aNode .
+                ?aNode qudt:numericValue ?aVal .
+                $this nltl:loadPatchHeight ?bNode .
+                ?bNode qudt:numericValue ?bVal .
+
+                BIND (IF(?aVal < ?bVal, ?aVal, ?bVal) AS ?LL) .
+
+                # Frame spacing (s)
+                $this nltl:frameSpacing ?sNode .
+                ?sNode qudt:numericValue ?sVal .
+
+                # Selected hull‑area factor (AF)
+                $this nltl:selectedHullAreaFactor ?afNode .
+                ?afNode qudt:numericValue ?AF .
+
+                # Peak‑pressure factor (PPF)
+                $this nltl:peakPressureFactor ?ppfNode .
+                ?ppfNode qudt:numericValue ?PPF .
+
+                # Average ice pressure (P_avg) and yield strength (σ_y)
+                $this nltl:averageIcePressure ?pavgNode .
+                ?pavgNode qudt:numericValue ?Pavg .
+                $this nltl:yieldStrength ?sigmaNode .
+                ?sigmaNode qudt:numericValue ?sigma_y .
+
+                # Compute At according to I2.6.2
+                #   At = 10000 * 0.5 * LL * s * (AF * PPF * P_avg) / (0.577 * σ_y)
+                BIND (10000 AS ?hundredSq) .
+                BIND (0.5  AS ?half) .
+                BIND (0.577 AS ?coeff) .
+                BIND (
+                    (?hundredSq * ?half * ?LL * ?sVal * (?AF * ?PPF * ?Pavg)) /
+                    (?coeff * ?sigma_y)
+                AS ?atVal) .
+
+                # Validation: Aw must be >= At; flag when Aw < At
+                FILTER ( ?awVal < ?atVal )
+            }
+        """ ;
+    ] .

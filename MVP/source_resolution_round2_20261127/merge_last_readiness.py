@@ -1,0 +1,5 @@
+from pathlib import Path
+import json,collections
+W=Path(__file__).resolve().parent;p=W/'RESOLVED_READINESS_FINAL.json';a=json.loads(p.read_text());b=json.loads((W/'READINESS_LAST3.json').read_text());ids={r['requirement_id'] for r in b['readiness']};assert ids=={'IMO-052','IMO-099','TRF-040'};backup=W/'READINESS_BEFORE_LAST3.json';assert not backup.exists();backup.write_bytes(p.read_bytes());a['readiness']=[r for r in a['readiness'] if r['requirement_id'] not in ids]+b['readiness'];a['readiness'].sort(key=lambda r:r['requirement_id']);a['cases']=[c for c in a['cases'] if c['requirement_id'] not in ids]+b['cases']
+for rid in ids:a['prepared'].pop(rid,None)
+a['prepared'].update(b['prepared']);a['included']=sorted(a['prepared']);a.update(included_count=len(a['included']),original_cases=len(a['cases']),exclusion_counts=dict(collections.Counter(e for r in a['readiness'] for e in r['blockers'])),last_targeted_reassessment=sorted(ids));p.write_text(json.dumps(a,indent=2)+'\n');print('Prepared:',a['included_count'],'requirements;',a['original_cases'],'unchanged originals.')

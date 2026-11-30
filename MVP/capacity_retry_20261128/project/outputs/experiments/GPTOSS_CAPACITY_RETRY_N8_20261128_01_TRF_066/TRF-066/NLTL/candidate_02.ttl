@@ -1,0 +1,93 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix : <https://w3id.org/nltl/vocab#> .
+
+# -------------------------------------------------
+# Shape enforcing the rudder‑protection requirement
+# (TRF‑066) for ships of ice class IA or IA Super.
+# -------------------------------------------------
+
+:nltlShipRudderProtectionShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:ship ;
+    sh:description "For ships whose iceClass is IA or IA Super, the rudder must be protected from direct contact with intact ice by an ice‑knife extending below the lower ice waterline (if practicable) or by an equivalent rudder‑protection means (TRF‑066)."@en ;
+    sh:message "Ship must satisfy the rudder‑protection requirement of TRF‑066." ;
+    # -----------------------------------------------------------------
+    # Conditional SPARQL constraint: apply only when iceClass = IA or IA Super
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """
+            SELECT $this (COUNT(?arr) AS ?arrCount) WHERE {
+                $this nltl:iceClass ?ic .
+                FILTER ( ?ic = nltl:iceClassIa || ?ic = nltl:iceClassIaSuper )
+                $this nltl:hasRudderProtectionArrangement ?arr .
+                {
+                    ?arr a nltl:iceKnife .
+                    ?arr nltl:extendsBelowLowerIceWaterline true .
+                } UNION {
+                    ?arr a nltl:equivalentRudderProtectionMeans .
+                }
+            } GROUP BY $this
+        """ ;
+        sh:message "A ship of ice class IA or IA Super must have either an iceKnife that extends below the lower ice waterline, or an equivalent rudder‑protection arrangement." ;
+        sh:severity sh:Violation
+    ] ;
+    # -------------------------------------------------
+    # Optional explicit modelling of the “practicable” flag.
+    # If the flag is asserted as true, the ice‑knife path must be used.
+    # -------------------------------------------------
+    sh:or (
+        [   # Case 1 – Ice‑knife practicable (true) and used
+            a sh:NodeShape ;
+            sh:property [
+                sh:path nltl:iceKnifePracticable ;
+                sh:hasValue true ;
+            ] ;
+            sh:property [
+                sh:path nltl:hasRudderProtectionArrangement ;
+                sh:class nltl:iceKnife ;
+                sh:property [
+                    sh:path nltl:extendsBelowLowerIceWaterline ;
+                    sh:hasValue true ;
+                ] ;
+            ]
+        ]
+        [   # Case 2 – Ice‑knife not practicable (false) or not asserted,
+            #           equivalent means must be provided.
+            a sh:NodeShape ;
+            sh:property [
+                sh:path nltl:iceKnifePracticable ;
+                sh:hasValue false ;
+            ] ;
+            sh:property [
+                sh:path nltl:hasRudderProtectionArrangement ;
+                sh:class nltl:equivalentRudderProtectionMeans ;
+            ]
+        ]
+        [   # Case 3 – No practicability flag present; any of the
+            #           two arrangements is acceptable.
+            a sh:NodeShape ;
+            sh:property [
+                sh:path nltl:hasRudderProtectionArrangement ;
+                sh:or (
+                    [   # Ice‑knife option
+                        a sh:NodeShape ;
+                        sh:class nltl:iceKnife ;
+                        sh:property [
+                            sh:path nltl:extendsBelowLowerIceWaterline ;
+                            sh:hasValue true ;
+                        ]
+                    ]
+                    [   # Equivalent‑means option
+                        a sh:NodeShape ;
+                        sh:class nltl:equivalentRudderProtectionMeans
+                    ]
+                )
+            ]
+        ]
+    ) .

@@ -1,0 +1,122 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix ex:   <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+# --------------------------------------------------------------------
+#  Declarations required by the SHACL validator for schema identifiers
+# --------------------------------------------------------------------
+[] sh:declare [ sh:prefix "qudt" ; sh:namespace <http://qudt.org/schema/qudt#> ] .
+[] sh:declare [ sh:prefix "unit" ; sh:namespace <http://qudt.org/vocab/unit/> ] .
+[] sh:declare [ sh:prefix "xsd"  ; sh:namespace <http://www.w3.org/2001/XMLSchema#> ] .
+
+# --------------------------------------------------------------------
+#  Minimal shape targeting the admitted population (ships)
+# --------------------------------------------------------------------
+ex:ShipShape
+    a sh:NodeShape ;
+    sh:targetClass ex:ship .
+
+# --------------------------------------------------------------------
+#  Shape for Quantity values that represent forces (kN)
+#  (unit presence is required, but the concrete unit is not validated)
+# --------------------------------------------------------------------
+ex:ForceQuantityShape
+    a sh:NodeShape ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+        sh:message "Force quantity must have a numeric value (decimal)."
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:message "Force quantity must have a unit IRI."
+    ] .
+
+# --------------------------------------------------------------------
+#  Shape for local frames (structural members) that are subject to I2.6.1
+# --------------------------------------------------------------------
+ex:LocalFrameShape
+    a sh:NodeShape ;
+    sh:targetClass ex:structuralMember ;
+    sh:property [
+        sh:path ex:structuralLocation ;
+        sh:in ( ex:bottomStructureLocation ex:sideStructureLocation ) ;
+        sh:message "Structural location must be either bottomStructureLocation or sideStructureLocation."
+    ] ;
+    sh:property [
+        sh:path ex:plasticStrength ;
+        sh:node ex:ForceQuantityShape ;
+        sh:message "plasticStrength must be a force quantity (kN)."
+    ] ;
+    sh:property [
+        sh:path ex:midspanPlasticCollapseLoad ;
+        sh:node ex:ForceQuantityShape ;
+        sh:message "midspanPlasticCollapseLoad must be a force quantity (kN)."
+    ] ;
+    sh:property [
+        sh:path ex:plasticCollapseMechanism ;
+        sh:datatype xsd:string ;
+        sh:message "plasticCollapseMechanism must be a string describing the collapse mechanism."
+    ] .
+
+# --------------------------------------------------------------------
+#  Shape for load cases linked to the above local frames
+# --------------------------------------------------------------------
+ex:LoadCaseShape
+    a sh:NodeShape ;
+    sh:targetClass ex:loadCase ;
+    sh:property [
+        sh:path ex:combinedShearAndBendingDemand ;
+        sh:node ex:ForceQuantityShape ;
+        sh:message "combinedShearAndBendingDemand must be a force quantity (kN)."
+    ] ;
+    sh:property [
+        sh:path ex:combinedShearBendingEffect ;
+        sh:datatype xsd:string ;
+        sh:message "combinedShearBendingEffect must be a string (e.g., description of the effect)."
+    ] ;
+    sh:property [
+        sh:path ex:patchLoad ;
+        sh:node ex:ForceQuantityShape ;
+        sh:message "patchLoad must be a force quantity (kN)."
+    ] ;
+    # ----------------------------------------------------------------
+    #  Constraint: the applied demand may not exceed the plastic strength
+    # ----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "combinedShearAndBendingDemand exceeds the plasticStrength of the associated structural member." ;
+        sh:select """
+            PREFIX ex: <https://w3id.org/nltl/vocab#>
+            SELECT $this ?demand ?strength
+            WHERE {
+                $this ex:combinedShearAndBendingDemand ?demandNode .
+                ?demandNode qudt:numericValue ?demand .
+                ?member ex:hasStructuralMemberLoadCase $this .
+                ?ship ex:hasStructuralMember ?member .
+                ?member ex:plasticStrength ?strengthNode .
+                ?strengthNode qudt:numericValue ?strength .
+                FILTER ( ?demand > ?strength )
+            }
+        """
+    ] ;
+    # ----------------------------------------------------------------
+    #  Conditional constraint: bottom‑structure members require the
+    #  load‑patch orientation to be “height parallel to frame”.
+    # ----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "For bottom‑structure members the loadPatchOrientation must be loadPatchHeightParallelToFrame." ;
+        sh:select """
+            PREFIX ex: <https://w3id.org/nltl/vocab#>
+            SELECT $this
+            WHERE {
+                ?member ex:hasStructuralMemberLoadCase $this .
+                ?ship ex:hasStructuralMember ?member .
+                ?member ex:structuralLocation ex:bottomStructureLocation .
+                FILTER NOT EXISTS { $this ex:loadPatchOrientation ex:loadPatchHeightParallelToFrame . }
+            }
+        """
+    ] .

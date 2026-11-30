@@ -1,0 +1,93 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix ex:   <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+
+# -----------------------------------------------------------------
+# Shape enforcing the I2‑011 (vii) requirement
+# -----------------------------------------------------------------
+ex:ShipBowIceForceShape
+    a sh:NodeShape ;
+    sh:targetSubjectsOf ex:polarClass ;
+    sh:message "Ships assigned Polar Class PC6 or PC7 and equipped with a bulbous bow must determine bow design forces according to I2.3.2.1 (iv) and must not take those forces less than the values from I2.3.2.1 (iii) (fa = 0.6, AR = 1.3)." ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """ 
+            PREFIX ex:   <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            SELECT $this WHERE {
+                # --- Applicability -------------------------------------------------
+                $this ex:polarClass ?pc .
+                FILTER(?pc = ex:polarClassPc6 || ?pc = ex:polarClassPc7) .
+                $this ex:bulbousBowPresent true .
+
+                # --- Missing mandatory values --------------------------------------
+                FILTER NOT EXISTS { $this ex:bowDesignForceMethodI2Point3Point2Point1PartIv ?iv . }
+                FILTER NOT EXISTS { $this ex:bowDesignForceMethodI2Point3Point2Point1PartIii ?iii . }
+                FILTER NOT EXISTS { $this ex:bowDesignForce ?bf . }
+
+                # --- Lower‑bound comparison (force ≥ method iii) --------------------
+                OPTIONAL { $this ex:bowDesignForce ?bfNode .
+                           ?bfNode qudt:numericValue ?bfVal . }
+                OPTIONAL { $this ex:bowDesignForceMethodI2Point3Point2Point1PartIii ?bfIiiNode .
+                           ?bfIiiNode qudt:numericValue ?bfIiiVal . }
+                FILTER (BOUND(?bfVal) && BOUND(?bfIiiVal) && ?bfVal < ?bfIiiVal) .
+
+                # --- Shape coefficient (fa = 0.6) ----------------------------------
+                OPTIONAL { $this ex:shapeCoefficient ?faNode .
+                           ?faNode qudt:numericValue ?faVal . }
+                FILTER (BOUND(?faVal) && ?faVal != 0.6) .
+
+                # --- Load‑patch aspect ratio (AR = 1.3) ----------------------------
+                OPTIONAL { $this ex:loadPatchAspectRatio ?arNode .
+                           ?arNode qudt:numericValue ?arVal . }
+                FILTER (BOUND(?arVal) && ?arVal != 1.3) .
+            }
+        """ ;
+        sh:message "Violation of I2‑011 (vii): required bow‑ice‑force data missing, inconsistent, or below the allowed lower bound." ;
+    ] .
+
+# -----------------------------------------------------------------
+# Quantity value shapes – ensure correct numeric/value/unit patterns
+# -----------------------------------------------------------------
+# Force values expressed in mega‑newtons (methods iii & iv)
+ex:ForceMNShape
+    a sh:NodeShape ;
+    sh:targetObjectsOf ex:bowDesignForceMethodI2Point3Point2Point1PartIv,
+                       ex:bowDesignForceMethodI2Point3Point2Point1PartIii ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:hasValue unit:MegaN ;
+    ] .
+
+# Bow design force expressed in kilo‑newtons
+ex:ForceKNShape
+    a sh:NodeShape ;
+    sh:targetObjectsOf ex:bowDesignForce ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:hasValue unit:KiloN ;
+    ] .
+
+# Dimensionless quantities (fa and AR)
+ex:DimensionlessShape
+    a sh:NodeShape ;
+    sh:targetObjectsOf ex:shapeCoefficient,
+                       ex:loadPatchAspectRatio ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:hasValue unit:UNITLESS ;
+    ] .

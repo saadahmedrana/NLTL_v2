@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt/> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix ex: <http://example.org/shapes#> .\n\n# -------------------------------------------------\n# Shape that validates ships that are ice‑strengthened.\n# For such ships the rule does not impose a minimum\n# scantling, therefore only the ice‑strengthening flag\n# must be true.\n# -------------------------------------------------\nex:IceStrengthenedShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:property [\n        sh:path nltl:iceStrengtheningStatus ;\n        sh:hasValue true ;\n        sh:severity sh:Info ;\n        sh:message \"Ship is ice‑strengthened – regulation‑derived scantlings are permitted.\" ;\n    ] .\n\n# -------------------------------------------------\n# Shape that validates ships that are NOT ice‑strengthened.\n# In this case the selected design scantling must be at\n# least the classification‑society required scantling.\n# -------------------------------------------------\nex:NonIceStrengthenedShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    # iceStrengtheningStatus must be false\n    sh:property [\n        sh:path nltl:iceStrengtheningStatus ;\n        sh:hasValue false ;\n        sh:severity sh:Violation ;\n        sh:message \"Ship is not ice‑strengthened – a minimum scantling rule applies.\" ;\n    ] ;\n    # classificationSocietyRequiredScantling must be ≤ selectedDesignScantling\n    sh:property [\n        sh:path nltl:classificationSocietyRequiredScantling ;\n        sh:lessThanOrEquals nltl:selectedDesignScantling ;\n        sh:severity sh:Violation ;\n        sh:message \"Selected design scantling must be at least the classification‑society required scantling.\" ;\n    ] ;\n    # selectedDesignScantling must be present\n    sh:property [\n        sh:path nltl:selectedDesignScantling ;\n        sh:minCount 1 ;\n        sh:severity sh:Violation ;\n        sh:message \"A selected design scantling value is required for non‑ice‑strengthened ships.\" ;\n    ] .\n\n# -------------------------------------------------\n# Top‑level shape that enforces the rule by allowing\n# either the ice‑strengthened case or the non‑ice‑strengthened case.\n# -------------------------------------------------\nex:ShipScantlingComplianceShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:or (\n        ex:IceStrengthenedShape\n        ex:NonIceStrengthenedShape\n    ) ;\n    sh:message \"Ship does not satisfy the scantling rule (TRF‑032 §4.1).\" .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 24312,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 23648,
+      "input_tokens_per_turn": [
+        24312
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 2669,
+    "output_tokens_details": {
+      "reasoning_tokens": 2027,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        2669
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 26981
+  },
+  "provider_response": {
+    "id": "resp_aac37319f737594b",
+    "created_at": 1795866821,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_a1675b356f7fec90",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to produce a SHACL shape graph implementing regulatory source: requirement TRF-032 clause 4.1: \"If scantlings derived from these regulations are less than those required by the classification society for a ship that has not been ice strengthened, the latter shall be used.\"\n\nWe have properties: regulationRequiredScantling, classificationSocietyRequiredScantling, iceStrengtheningStatus (boolean). Also selectedDesignScantling probably is the chosen scantling after applying rule? But requirement says: if regulationRequiredScantling < classificationSocietyRequiredScantling for a ship that is not ice strengthened, then classificationSocietyRequiredScantling must be used (i.e., selectedDesignScantling = classification...). So we need shape that checks for each ship (target class ship) that either iceStrengtheningStatus = true, or selectedDesignScantling >= classificationSocietyRequiredScantling, or if iceStrengtheningStatus=false then selectedDesignScantling must equal classificationSocietyRequiredScantling or at least not less than it. Also rule: If regulationScantling less than classificationScantling, the latter shall be used. So for ships not ice strengthened, selectedDesignScantling must be >= classificationSocietyRequiredScantling (or equal). For ice strengthened ships, maybe the regulation scantling could be used.\n\nThus SHACL shape: targetClass ship. Property paths: nltl:iceStrengtheningStatus (boolean), nltl:regulationRequiredScantling (QuantityValue), nltl:classificationSocietyRequiredScantling (QuantityValue), nltl:selectedDesignScantling (QuantityValue). Need to encode quantity comparisons using QUDT numericValue and unit. Use sh:expression with sh:or etc. Use sh:property with sh:or? Actually sh:constraint component: sh:qualifiedValueShape? Simpler: Use sh:or with two sh:property shapes:\n\n1. If iceStrengtheningStatus = true, no further constraint (or allow any selectedDesignScantling). Could just accept any.\n\n2. If iceStrengtheningStatus = false, then require that selectedDesignScantling >= classificationSocietyRequiredScantling AND (if regulationRequiredScantling < classification, selected must be classification). But we can enforce that selectedDesignScantling's numeric >= classification numeric. Also could enforce that selectedDesignScantling numeric = classification numeric when regulation < classification. But may be too strict.\n\nSimplify: enforce selectedDesignScantling >= classificationSocietyRequiredScantling for non-ice-strengthened ships. Additionally, ensure regulationRequiredScantling < classificationSocietyRequiredScantling leads to violation if selectedDesignScantling is not >= classification. That's same.\n\nImplement with sh:or: (iceStrengtheningStatus = true) OR (iceStrengtheningStatus = false AND selectedDesignScantling >= classificationSocietyRequiredScantling). Use sh:property with sh:path iceStrengtheningStatus, sh:hasValue true? Actually we need conditional logic, we can use sh:ifThenElse via sh:if and sh:then? Not standard. Use sh:or with two shapes.\n\nDefine shape: ex:ShipScantlingShape a sh:NodeShape; sh:targetClass nltl:ship.\n\nDefine ex:IceStrengthenedShape: a sh:NodeShape; sh:targetClass nltl:ship; sh:property [ sh:path nltl:iceStrengtheningStatus; sh:hasValue true ] . Then this shape passes (no other constraints).\n\nDefine ex:NonIceStrengthenedShape: target same, but property constraints: iceStrengtheningStatus must have value false; then a property: selectedDesignScantling must satisfy numeric >= classification. Use sh:property with sh:path selectedDesignScantling; sh:datatype xsd:decimal? Actually quantity node is a QuantityValue having numericValue and unit. So selectedDesignScantling is a QuantityValue node. We need to compare numericValues of two quantity nodes. Use sh:property with sh:path nltl:selectedDesignScantling; then sh:node ex:SelectedScantlingComparison, which uses sh:property with path qudt:numericValue etc and sh:minCount 1? For comparison, need a custom function? Could use sh:equals? Not standard. But we can assert that selectedDesignScantling must have qudt:numericValue >= classification's numeric. Use sh:property with sh:path qudt:numericValue; sh:minInclusive (some value). But we need dynamic value from classification property of same ship. SHACL cannot directly compare two properties without custom functions. However we can use sh:property with sh:lessThan or sh:lessThanOrEquals? SHACL 2 introduced sh:lessThan? There is sh:lessThan property: expects two paths. So we can set shape constraint: classificationSocietyRequiredScantling/qudt:numericValue lessThanOrEquals selectedDesignScantling/qudt:numericValue. Wait we need selected >= classification. So classification numeric <= selected numeric. Use sh:lessThanOrEquals: sh:path nltl:classificationSocietyRequiredScantling/qudt:numericValue ; sh:lessThanOrEquals nltl:selectedDesignScantling/qudt:numericValue . However sh:lessThanOrEquals expects property paths? Actually SHACL defines sh:lessThan (for less than) and sh:lessThanOrEquals. They are property constraints that compare values of two path expressions on the same node. Use sh:lessThanOrEquals with sh:path nltl:classificationSocietyRequiredScantling/qudt:numericValue and sh:lessThanOrEquals nltl:selectedDesignScantling/qudt:numericValue? Need to check syntax: shape: sh:lessThanOrEquals [ sh:path ex:price ; sh:lessThanOrEquals ex:discountedPrice ]? Actually definition: sh:lessThan: \"The values of the path must be less than the values of the value of the given property\". The syntax: [ sh:lessThan ex:otherProperty ] on a property shape, where sh:path defines property. So to compare classification numeric < selected numeric, we can add a property shape with sh:path nltl:classificationSocietyRequiredScantling ; sh:lessThan nltl:selectedDesignScantling . But that compares quantity values directly, not numeric. Might work if the values are comparable (same unit). So we can use that.\n\nThus for non-iceStrengthened ships: require iceStrengtheningStatus = false; also require classificationSocietyRequiredScantling lessThanOrEquals selectedDesignScantling. Additionally, maybe require that selectedDesignScantling has same unit as classification? Not needed.\n\nAlso need to enforce iceStrengtheningStatus is boolean; we have datatype.\n\nSo we can define a shape with sh:targetClass ship; and then sh:or with two node constraints:\n\nShape A: iceStrengtheningStatus true (no further). Use sh:property path iceStrengtheningStatus with sh:hasValue true.\n\nShape B: iceStrengtheningStatus false, and classification lessThanOrEquals selected and maybe selected present.\n\nWe can combine within same shape using sh:property that includes sh:or? Simpler: Define single shape with sh:targetClass ship, then add sh:property for iceStrengtheningStatus with sh:in (true false) but we need conditional constraints. In SHACL, you can use sh:if ... sh:then via sh:propertyGroup? Not.\n\nThus we may create two shapes and set sh:or at top-level NodeShape: sh:or (ex:IceStrengthenedCheck, ex:NonIceStrengthenedCheck). Each is a NodeShape with targetClass ship and appropriate constraints.\n\nThus final SHACL includes two shapes.\n\nDefine prefixes: sh, xsd, nltl (the given vocab namespace), qudt.\n\nImplement shape definitions.\n\nLet's craft Turtle.\n\nNeed to declare prefixes.\n\nAdd shapes:\n\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt/> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix ex: <http://example.org/shapes#> .\n\nShape1: ex:IceStrengthenedShape a sh:NodeShape ; sh:targetClass nltl:ship ; sh:property [ sh:path nltl:iceStrengtheningStatus ; sh:hasValue true ] .\n\nShape2: ex:NonIceStrengthenedShape a sh:NodeShape ; sh:targetClass nltl:ship ; sh:property [ sh:path nltl:iceStrengtheningStatus ; sh:hasValue false ] ; sh:property [ sh:path nltl:classificationSocietyRequiredScantling ; sh:lessThanOrEquals nltl:selectedDesignScantling ] .\n\nMaybe also require that selectedDesignScantling exists: sh:minCount 1.\n\nAdd property ex:selectedDesignScantling presence.\n\nThus shape2 add a property shape: [ sh:path nltl:selectedDesignScantling ; sh:minCount 1 ] .\n\nNow combine: ex:ShipScantlingComplianceShape a sh:NodeShape ; sh:targetClass nltl:ship ; sh:or ( ex:IceStrengthenedShape ex:NonIceStrengthenedShape ) .\n\nSet focus shape: the final shape is ex:ShipScantlingComplianceShape (or maybe omit, but include).\n\nReturn SHACL.\n\nThus produce <BEGIN_SHACL> then Turtle, then <END_SHACL>.\n\nLet's craft final.",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_9f12400236102edb",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt/> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix ex: <http://example.org/shapes#> .\n\n# -------------------------------------------------\n# Shape that validates ships that are ice‑strengthened.\n# For such ships the rule does not impose a minimum\n# scantling, therefore only the ice‑strengthening flag\n# must be true.\n# -------------------------------------------------\nex:IceStrengthenedShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:property [\n        sh:path nltl:iceStrengtheningStatus ;\n        sh:hasValue true ;\n        sh:severity sh:Info ;\n        sh:message \"Ship is ice‑strengthened – regulation‑derived scantlings are permitted.\" ;\n    ] .\n\n# -------------------------------------------------\n# Shape that validates ships that are NOT ice‑strengthened.\n# In this case the selected design scantling must be at\n# least the classification‑society required scantling.\n# -------------------------------------------------\nex:NonIceStrengthenedShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    # iceStrengtheningStatus must be false\n    sh:property [\n        sh:path nltl:iceStrengtheningStatus ;\n        sh:hasValue false ;\n        sh:severity sh:Violation ;\n        sh:message \"Ship is not ice‑strengthened – a minimum scantling rule applies.\" ;\n    ] ;\n    # classificationSocietyRequiredScantling must be ≤ selectedDesignScantling\n    sh:property [\n        sh:path nltl:classificationSocietyRequiredScantling ;\n        sh:lessThanOrEquals nltl:selectedDesignScantling ;\n        sh:severity sh:Violation ;\n        sh:message \"Selected design scantling must be at least the classification‑society required scantling.\" ;\n    ] ;\n    # selectedDesignScantling must be present\n    sh:property [\n        sh:path nltl:selectedDesignScantling ;\n        sh:minCount 1 ;\n        sh:severity sh:Violation ;\n        sh:message \"A selected design scantling value is required for non‑ice‑strengthened ships.\" ;\n    ] .\n\n# -------------------------------------------------\n# Top‑level shape that enforces the rule by allowing\n# either the ice‑strengthened case or the non‑ice‑strengthened case.\n# -------------------------------------------------\nex:ShipScantlingComplianceShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:or (\n        ex:IceStrengthenedShape\n        ex:NonIceStrengthenedShape\n    ) ;\n    sh:message \"Ship does not satisfy the scantling rule (TRF‑032 §4.1).\" .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 24312,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 23648,
+        "input_tokens_per_turn": [
+          24312
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 2669,
+      "output_tokens_details": {
+        "reasoning_tokens": 2027,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          2669
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 26981
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 14.96834716698504,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 24238,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 41262,
+    "input_plus_output_lower_bound": 40238,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 93484,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 24312,
+    "actual_input_minus_content_tokens": 74
+  }
+}

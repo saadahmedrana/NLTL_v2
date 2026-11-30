@@ -1,0 +1,11 @@
+from pathlib import Path
+import json,copy
+W=Path(__file__).resolve().parent;code=(W/'resolve_mappings.py').read_text();exec(compile(code[:code.index("shared('I2-008'")],str(W/'resolve_mappings.py'),'exec'))
+props('TRF-060','ship','actualWebFrameCrossSectionalArea requiredShearArea sectionModulus shearArea webFrameIceLoad yieldStrength','TRAFICOM 4.6.2 these are explicit scalar local-web-frame design-assessment operands stored with the existing vessel-owned webFrameSpan/areas/moment design inputs. This is a research calculation-record serialization, not a claim of complete physical web-frame inventory or a computed equation result.')
+root('TRF-060','ship','Retain the existing local-web-frame scalar design-record placement and separate table lookup case; no field values or formula supplied.')
+edge('TRF-066','hasRudderProtectionArrangement','ship');root('TRF-066','ship','Retain ship classification/arrangement context and the declared individual rudder-protection objects; no ice-knife existence or practicability truth assumed.')
+# Normalize the I2-064 declaration after removing the extraneous proposed edge.
+root('I2-064','ship','The existing positive ship-to-member and ship-to-calculation-case links determine the admitted design context; inherited member/web/flange ownership is preserved.')
+changes=[dict(requirement_id=rid,source=dict(document=s.requirements[rid]['source'],clause=s.requirements[rid]['clause'],text=s.requirements[rid]['text']),basis=notes.get(rid,[]),before=before[rid],after=b) for rid,b in bs.items() if b!=before[rid]]
+path.write_text(json.dumps(data,indent=2)+'\n');p=W/'MAPPING_RESOLUTION_LEDGER.json';l=json.loads(p.read_text());l['changes']+=changes;l['roles'].update({r:' '.join(ns) for r,ns in notes.items()});l['unresolved_reference_policy']='A represented source rule with complete declared technical inputs may be generation-capable while supplied references/data authenticity remain unresolved. Such concerns remain in reviewer context and final approval; no reference is assumed correct, no missing selector is assigned, and historical labels are exploratory. This does not make a missing representation sufficient.';p.write_text(json.dumps(l,indent=2)+'\n')
+(W/'LAST_PATH_METADATA_PASS.json').write_text(json.dumps(changes,indent=2)+'\n');print('Final relationship/calculation record declarations:',len(changes))

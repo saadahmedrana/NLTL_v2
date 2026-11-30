@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh:    <http://www.w3.org/ns/shacl#> .\n@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n\n# Shape representing requirement TRF‑024 clause 3.2.4\nvocab:TRF024_3_2_4\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:description \"\"\"In order to retain ice class IA Super or IA a ship, the keel of which has been laid or which has been at a similar stage of construction before 1 September 2003, shall comply with the requirements in section 3.2.2 above not later than 1 January in the year when twenty years have elapsed since the year the ship was delivered.\"\"\" ;\n    \n    # Ice class must be IA Super or IA\n    sh:property [\n        sh:path vocab:iceClass ;\n        sh:in ( vocab:iceClassIaSuper vocab:iceClassIa ) ;\n        sh:message \"Ship must have ice class IA Super or IA.\" ;\n        sh:minCount 1 ;\n    ] ;\n    \n    # Construction stage (keel laid) must be before 1 Sep 2003\n    sh:property [\n        sh:path vocab:constructionStageDate ;\n        sh:datatype xsd:date ;\n        sh:maxInclusive \"2003-09-01\"^^xsd:date ;\n        sh:message \"Construction stage date must be on or before 2003‑09‑01.\" ;\n        sh:minCount 1 ;\n    ] ;\n    \n    # Delivery date is required (used for deadline calculation)\n    sh:property [\n        sh:path vocab:deliveryDate ;\n        sh:datatype xsd:date ;\n        sh:minCount 1 ;\n        sh:message \"Delivery date must be provided.\" ;\n    ] ;\n    \n    # Engine‑output compliance method must be the 3.2.2 method\n    sh:property [\n        sh:path vocab:engineOutputComplianceMethod ;\n        sh:hasValue vocab:traficom2017Section3Point2Point2Method ;\n        sh:message \"Engine‑output compliance method must be the 3.2.2 method (Traficom2017 section 3 point 2 point 2).\" ;\n        sh:minCount 1 ;\n    ] ;\n    \n    # Assessment (compliance) date must not be later than 1 Jan of (delivery year + 20)\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Compliance (assessment) date must be on or before 1 January of the year that is 20 years after the delivery year.\" ;\n        sh:prefixes \"\"\"\n            PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n            PREFIX vocab: <https://w3id.org/nltl/vocab#>\n        \"\"\" ;\n        sh:select \"\"\"\n            SELECT $this ( ?assessmentDate AS ?value ) ?deadline\n            WHERE {\n                $this vocab:deliveryDate ?deliveryDate .\n                $this vocab:assessmentDate ?assessmentDate .\n                BIND ( xsd:integer( year(?deliveryDate) ) AS ?deliveryYear )\n                BIND ( ?deliveryYear + 20 AS ?deadlineYear )\n                BIND ( xsd:date( CONCAT( STR(?deadlineYear), \"-01-01\" ) ) AS ?deadline )\n                FILTER ( ?assessmentDate > ?deadline )\n            }\n        \"\"\" ;\n    ] ;\n    \n    # Assessment date must be present\n    sh:property [\n        sh:path vocab:assessmentDate ;\n        sh:datatype xsd:date ;\n        sh:minCount 1 ;\n        sh:message \"Assessment (compliance) date must be provided.\" ;\n    ] .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 32365,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 31696,
+      "input_tokens_per_turn": [
+        32365
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 1937,
+    "output_tokens_details": {
+      "reasoning_tokens": 1109,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        1937
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 34302
+  },
+  "provider_response": {
+    "id": "resp_857b3f440530c5f4",
+    "created_at": 1795866003,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_9df42da3423b283a",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to produce a SHACL graph representing the requirement TRF-024 clause 3.2.4. The requirement: \"In order to retain ice class IA Super or IA a ship, the keel of which has been laid or which has been at a similar stage of construction before 1 September 2003, shall comply with the requirements in section 3.2.2 above not later than 1 January in the year when twenty years have elapsed since the year the ship was delivered.\"\n\nSo constraints:\n\n- target class: ship (owner root). Owner for properties: from termOwners mapping, engineOutputComplianceMethod, deliveryDate, constructionStageDate, iceClass, assessmentDate etc. For this requirement, we need to check:\n   - ship must have iceClass IA or IA Super.\n   - ship's constructionStageDate (keel laid or similar stage) must be before 1 Sep 2003.\n   - ship must comply with requirements in section 3.2.2 not later than a date: 1 Jan of the year when 20 years have elapsed since deliveryDate. So we need a complianceDate (maybe assessmentDate?) but there is no property specifically for compliance date. The schema includes assessmentDate used as some generic date property. Could use assessmentDate to represent the date by which compliance must be achieved. So we need constraint: assessmentDate <= computed deadline. The deadline depends on deliveryDate. Not a simple numeric constraint; we may need to express via SPARQL constraint.\n\nSHACL can express:\n\n- sh:targetClass ship.\n- sh:property for iceClass value must be iceClassIaSuper or iceClassIa (object values).\n- sh:property for constructionStageDate must be lessThan \"2003-09-01\" (xsd:date).\n- sh:property for deliveryDate must exist.\n- sh:property for assessmentDate must exist and be lessOrEqual to computed date (function). Use sh: SPARQL constraint to compute deadline: combine deliveryDate + 20 years + set to Jan 1 next year after that year? Actually \"not later than 1 January in the year when twenty years have elapsed since the year the ship was delivered.\" Example: deliveryDate year = Y. Twenty years elapsed -> year = Y+20. Deadline = 1 January of that year (Y+20). So assessmentDate must be <= (Y+20)-01-01.\n\nWe can define a SPARQL ASK rule: ASK WHERE { \n   ?this :deliveryDate ?delivery .\n   BIND(year(?delivery) as ?delYear)\n   BIND(xsd:date(concat(str(?delYear + 20), \"-01-01\")) as ?deadline)\n   ?this :assessmentDate ?assess .\n   FILTER(?assess <= ?deadline)\n}\n\nHowever SPARQL functions for addition need arithmetic. We can use xsd:integer ?delYear + 20. Use BIND(xsd:integer(year(?delivery)) + 20 as ?deadlineYear) then construct date.\n\nIn SHACL, we can use sh:property sh:nodeKind sh:Literal, sh:datatype xsd:date, sh:maxInclusive maybe if we could compute a constant, but it's dynamic per node. So use sh:sparql.\n\nAlso need to enforce engineOutputComplianceMethod perhaps? requirement says comply with requirements in section 3.2.2 - that method corresponds to engineOutputComplianceMethod value traficom2017Section3Point2Point2Method maybe? Actually 3.2.2 is for new ships; but for existing ships, compliance method is 3.2.4. Here they need to comply with 3.2.2 requirements. So engineOutputComplianceMethod should be value traficom2017Section3Point2Point2Method. So we need property engineOutputComplianceMethod with that value.\n\nThus shape includes property constraint: engineOutputComplianceMethod = traficom2017Section3Point2Point2Method.\n\nAlso perhaps need to enforce iceClass property to be one of IA or IA Super (individuals). Use sh:in list.\n\nWe need to use exact IRIs. Use prefixes.\n\nDefine prefixes: ex maybe, but we need to use full URIs.\n\nUse sh: <http://www.w3.org/ns/shacl#>.\n\nConstruct graph.\n\nInclude property constraints:\n\n- iceClass: sh:in (value list). Values: iceClassIaSuper, iceClassIa.\n\n- constructionStageDate: sh:maxInclusive \"2003-09-01\"^^xsd:date.\n\n- engineOutputComplianceMethod: sh:hasValue traficom2017Section3Point2Point2Method.\n\n- assessmentDate: Use sparql constraint for deadline.\n\nWe also need to ensure deliveryDate exists (sh:minCount 1). Could also be required.\n\nAdd sh:message for each.\n\nNow compile Turtle.\n\nWe'll output <BEGIN_SHACL> then Turtle then <END_SHACL>.\n\nLet's draft.\n\nPrefixes:\n\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n\nDefine shape: :TRF024_3_2_4 a sh:NodeShape; sh:targetClass vocab:ship; ... Provide.\n\nNow produce.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_b9c84eebb3a22db1",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh:    <http://www.w3.org/ns/shacl#> .\n@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n\n# Shape representing requirement TRF‑024 clause 3.2.4\nvocab:TRF024_3_2_4\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:description \"\"\"In order to retain ice class IA Super or IA a ship, the keel of which has been laid or which has been at a similar stage of construction before 1 September 2003, shall comply with the requirements in section 3.2.2 above not later than 1 January in the year when twenty years have elapsed since the year the ship was delivered.\"\"\" ;\n    \n    # Ice class must be IA Super or IA\n    sh:property [\n        sh:path vocab:iceClass ;\n        sh:in ( vocab:iceClassIaSuper vocab:iceClassIa ) ;\n        sh:message \"Ship must have ice class IA Super or IA.\" ;\n        sh:minCount 1 ;\n    ] ;\n    \n    # Construction stage (keel laid) must be before 1 Sep 2003\n    sh:property [\n        sh:path vocab:constructionStageDate ;\n        sh:datatype xsd:date ;\n        sh:maxInclusive \"2003-09-01\"^^xsd:date ;\n        sh:message \"Construction stage date must be on or before 2003‑09‑01.\" ;\n        sh:minCount 1 ;\n    ] ;\n    \n    # Delivery date is required (used for deadline calculation)\n    sh:property [\n        sh:path vocab:deliveryDate ;\n        sh:datatype xsd:date ;\n        sh:minCount 1 ;\n        sh:message \"Delivery date must be provided.\" ;\n    ] ;\n    \n    # Engine‑output compliance method must be the 3.2.2 method\n    sh:property [\n        sh:path vocab:engineOutputComplianceMethod ;\n        sh:hasValue vocab:traficom2017Section3Point2Point2Method ;\n        sh:message \"Engine‑output compliance method must be the 3.2.2 method (Traficom2017 section 3 point 2 point 2).\" ;\n        sh:minCount 1 ;\n    ] ;\n    \n    # Assessment (compliance) date must not be later than 1 Jan of (delivery year + 20)\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Compliance (assessment) date must be on or before 1 January of the year that is 20 years after the delivery year.\" ;\n        sh:prefixes \"\"\"\n            PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n            PREFIX vocab: <https://w3id.org/nltl/vocab#>\n        \"\"\" ;\n        sh:select \"\"\"\n            SELECT $this ( ?assessmentDate AS ?value ) ?deadline\n            WHERE {\n                $this vocab:deliveryDate ?deliveryDate .\n                $this vocab:assessmentDate ?assessmentDate .\n                BIND ( xsd:integer( year(?deliveryDate) ) AS ?deliveryYear )\n                BIND ( ?deliveryYear + 20 AS ?deadlineYear )\n                BIND ( xsd:date( CONCAT( STR(?deadlineYear), \"-01-01\" ) ) AS ?deadline )\n                FILTER ( ?assessmentDate > ?deadline )\n            }\n        \"\"\" ;\n    ] ;\n    \n    # Assessment date must be present\n    sh:property [\n        sh:path vocab:assessmentDate ;\n        sh:datatype xsd:date ;\n        sh:minCount 1 ;\n        sh:message \"Assessment (compliance) date must be provided.\" ;\n    ] .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 32365,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 31696,
+        "input_tokens_per_turn": [
+          32365
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 1937,
+      "output_tokens_details": {
+        "reasoning_tokens": 1109,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          1937
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 34302
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 11.65674433298409,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 32291,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 49315,
+    "input_plus_output_lower_bound": 48291,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 117145,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 32365,
+    "actual_input_minus_content_tokens": 74
+  }
+}

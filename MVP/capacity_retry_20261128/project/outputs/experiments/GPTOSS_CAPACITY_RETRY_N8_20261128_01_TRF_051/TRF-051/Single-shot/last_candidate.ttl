@@ -1,0 +1,76 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex:   <http://example.org/shapes#> .
+
+ex:FrameWebThicknessShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:hullStructure ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Frame web thickness must be at least the maximum of (h_w·√σ_y)/C, ½·(t – t_c) and 9 mm as required by TRF‑051 §4.4.4.2." ;
+        sh:select """
+            PREFIX sh:   <http://www.w3.org/ns/shacl#>
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt#>
+            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+
+            SELECT $this WHERE {
+                # Frame web thickness (quantity value)
+                $this nltl:frameWebThickness ?fwQV .
+                ?fwQV qudt:numericValue ?fwVal .
+                ?fwQV qudt:unit <http://qudt.org/vocab/unit/MilliM> .
+
+                # Adjacent frame height (h_w)
+                OPTIONAL {
+                    $this nltl:adjacentFrameHeight ?hwQV .
+                    ?hwQV qudt:numericValue ?hwVal .
+                    ?hwQV qudt:unit <http://qudt.org/vocab/unit/MilliM> .
+                }
+
+                # Yield strength (σ_y)
+                OPTIONAL {
+                    $this nltl:yieldStrength ?ysQV .
+                    ?ysQV qudt:numericValue ?ysVal .
+                    ?ysQV qudt:unit <http://qudt.org/vocab/unit/MegaPA> .
+                }
+
+                # Frame profile type (to decide constant C)
+                OPTIONAL {
+                    $this nltl:frameProfileType ?ptype .
+                }
+
+                # Net shell‑plating thickness (t – t_c)
+                OPTIONAL {
+                    $this nltl:netShellPlatingThickness ?netQV .
+                    ?netQV qudt:numericValue ?netVal .
+                    ?netQV qudt:unit <http://qudt.org/vocab/unit/MilliM> .
+                }
+
+                # -----------------------------------------------------------------
+                # Compute the constant C (805 for profiles, 282 for flat bars,
+                # default 805 when the type is unknown)
+                BIND(
+                    IF(BOUND(?ptype) && ?ptype = nltl:profileSection, 805.0,
+                        IF(BOUND(?ptype) && ?ptype = nltl:flatBarSection, 282.0, 805.0)
+                    ) AS ?C
+                ) .
+
+                # Compute the three candidate minima
+                BIND( IF(BOUND(?hwVal) && BOUND(?ysVal), (?hwVal * SQRT(?ysVal)) / ?C, 0 ) AS ?req1 ) .
+                BIND( IF(BOUND(?netVal), ?netVal / 2.0, 0 ) AS ?req2 ) .
+                BIND( 9.0 AS ?req3 ) .
+
+                # Determine the greatest of the three values
+                BIND(
+                    IF(?req1 > ?req2 && ?req1 > ?req3, ?req1,
+                        IF(?req2 > ?req3, ?req2, ?req3)
+                    ) AS ?required
+                ) .
+
+                # Violation if the actual web thickness is less than the required minimum
+                FILTER( ?fwVal < ?required )
+            }
+        """ ;
+    ] .

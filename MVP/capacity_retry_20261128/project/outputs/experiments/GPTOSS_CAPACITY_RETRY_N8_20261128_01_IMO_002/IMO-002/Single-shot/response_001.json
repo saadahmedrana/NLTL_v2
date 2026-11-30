@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n\n# Shape enforcing the Category B definition from IMO‑002\nvocab:ShipCategoryBDesignIceConditionShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:or (\n        # Alternative 1 – ship is **not** Category B (no further constraint)\n        [\n            a sh:NodeShape ;\n            sh:property [\n                sh:path vocab:shipCategory ;\n                sh:not [\n                    sh:hasValue vocab:polarShipCategoryB\n                ] ;\n                sh:message \"Ship is not Category B; the Category B design‑ice‑condition requirement does not apply.\" ;\n            ] ;\n        ]\n        # Alternative 2 – ship **is** Category B and therefore must meet the design‑ice condition\n        [\n            a sh:NodeShape ;\n            sh:property [\n                sh:path vocab:shipCategory ;\n                sh:hasValue vocab:polarShipCategoryB ;\n                sh:message \"Ship must be classified as Category B.\" ;\n            ] ;\n            sh:property [\n                sh:path vocab:designIceCondition ;\n                sh:hasValue vocab:thinFirstYearIceWithPossibleOldIceInclusions ;\n                sh:message \"Category B ships must be designed for operation in at least thin first‑year ice, which may include old‑ice inclusions (IMO‑002).\" ;\n            ] ;\n        ]\n    ) .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 20691,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 20032,
+      "input_tokens_per_turn": [
+        20691
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 1872,
+    "output_tokens_details": {
+      "reasoning_tokens": 1477,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        1872
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 22563
+  },
+  "provider_response": {
+    "id": "resp_86dde5b77f2d51ea",
+    "created_at": 1795857252,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_946a69a2b7836204",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to generate SHACL shapes representing the requirement \"Category B ship means a ship not included in category A, designed for operation in polar waters in at least thin first-year ice, which may include old ice inclusions.\"\n\nWe have ontology terms: shipCategory property, with range polarShipCategoryValue (including individuals polarShipCategoryA, B, C). Also designIceCondition property linking ship to iceConditionValue; there is an individual thinFirstYearIceWithPossibleOldIceInclusions which is a named individual of iceConditionValue and source requirement IMO-002.\n\nNeed to create SHACL shape targeting ship (owner_class). The shape must enforce that for ships that are Category B (shipCategory = polarShipCategoryB), the designIceCondition must be thinFirstYearIceWithPossibleOldIceInclusions. Also condition \"ship not included in category A\" is implicit via having category B, but could also require that the shipCategory is exactly polarShipCategoryB (or at least not polarShipCategoryA). Typically we can enforce that shipCategory must have value polarShipCategoryB. Could also add a constraint that shipCategory does not have polarShipCategoryA but that's redundant.\n\nWe must use exact IRIs for properties and individuals. Use sh:NodeShape, sh:targetClass maybe with target = ship. Use sh:property constraints: shipCategory must be exactly polarShipCategoryB, designIceCondition must be exactly thinFirstYearIceWithPossibleOldIceInclusions.\n\nAlso need to capture the source text as sh:annotation? we can use sh:message maybe with source reference. Not required but may be good.\n\nWe need to respect that the schema includes quantityEncoding but not needed as no quantities.\n\nWe must not infer applicability beyond provided. Owner class is ship. The shape should be activated for all ship instances (since in admission, population is ship). But perhaps we can set sh:targetClass to ship, and constraints within shape will apply to all ships; but they only enforce if shipCategory is B then designIceCondition must be thin ice. However SHACL can't express conditional constraints directly without sh:or/if. We could use sh:or: either shipCategory is not B, or designIceCondition is thin... Something like:\n\nsh:property [\n  sh:path <...shipCategory>;\n  sh:hasValue <...polarShipCategoryB>;\n  sh:message \"Ship must be Category B\";\n];\nsh:property [\n  sh:if ??? Not directly.\n\nBetter: Use sh:property with sh:path shipCategory and sh:hasValue polarShipCategoryB, and another property for designIceCondition with sh:or: either shipCategory not B or designIceCondition value as thin. Use sh:or list of two node constraints: 1) shipCategory not equal polarShipCategoryB (i.e., sh:not with hasValue), 2) designIceCondition hasValue thin... The second ensures if category B then condition.\n\nSo create two property shapes: one for shipCategory, maybe optional? Actually we want to enforce that shipCategory may be any, but if it's B then designIceCondition must be thin. Using sh:or on property shape target? In SHACL, sh:or can be on node shape, containing two node shapes: one where shipCategory not B (i.e., shipCategory has not value B) OR where (shipCategory = B AND designIceCondition = thin). Could structure as sh:or on node shape with two sh:NodeShape fragments.\n\nEasier: Use sh:if/sh:then? SHACL features: sh:if and sh:then (if? There is sh:if at SHACL 2? Not standard in SHACL Core. Use sh:property with sh:path and sh:or.\n\nWe'll do node shape with sh:or list:\n\n[\n  a sh:NodeShape;\n  sh:property [\n    sh:path <shipCategory>;\n    sh:not [ sh:hasValue <polarShipCategoryB> ];\n  ];\n] ,\n[\n  a sh:NodeShape;\n  sh:and [\n    sh:property [\n      sh:path <shipCategory>;\n      sh:hasValue <polarShipCategoryB>;\n    ];\n    sh:property [\n      sh:path <designIceCondition>;\n      sh:hasValue <thinFirstYearIceWithPossibleOldIceInclusions>;\n    ];\n  ];\n]\n\nBut sh:and is also a constraint component but can embed.\n\nAlternatively have two shapes: one enforcing shipCategory maybe optional; second shape with sh:condition? Actually we can create a shape that uses sh:property for designIceCondition with sh:or: either shipCategory not B or designIceCondition = thin.\n\nDefine a property shape for designIceCondition:\n\nsh:property [\n   sh:path <designIceCondition>;\n   sh:or (\n      [ sh:not [ sh:hasValue <polarShipCategoryB> ] ]?? No; we need to refer to other property.\n\nIn SHACL, property shape can't reference other property values.\n\nThus using sh:or at node shape level is appropriate.\n\nCreate a main shape with sh:targetClass ship, and sh:or list of two node shapes: (1) shipCategory not B, (2) shipCategory=B AND designIceCondition=thin.\n\nDefine blank nodes for the two alternatives.\n\nWe'll include sh:message.\n\nNow produce Turtle.\n\nInclude prefixes: sh, rdf, rdfs, xsd, (optional). Use the IRIs exactly.\n\nAdd declarations for shape.\n\nLet's construct.\n\nPrefixes:\n\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix ex: <http://example.org/shapes#> . (optional)\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> . (not needed)\n\nDefine shape ex:ShipCategoryBDesignIceConditionShape a sh:NodeShape ; sh:targetClass vocab:ship ; sh:or ( _:alt1 _:alt2 ) .\n\nDefine _:alt1 a sh:NodeShape ; sh:property [ sh:path vocab:shipCategory ; sh:not [ sh:hasValue vocab:polarShipCategoryB ] ; sh:message \"Ship is not Category B, no design ice condition requirement.\" ] .\n\nDefine _:alt2 a sh:NodeShape ; sh:property [ sh:path vocab:shipCategory ; sh:hasValue vocab:polarShipCategoryB ; sh:message \"Ship must be Category B.\" ] ; sh:property [ sh:path vocab:designIceCondition ; sh:hasValue vocab:thinFirstYearIceWithPossibleOldIceInclusions ; sh:message \"Category B ships must be designed for thin first-year ice with possible old-ice inclusions.\" ] .\n\nWe also might capture source reference as sh:annotationProperty? Not needed.\n\nInclude sh:closed false default.\n\nMake sure to use correct IRIs: https://w3id.org/nltl/vocab#shipCategory, etc.\n\nNow assemble Turtle body.\n\nAdd prefix definitions.\n\nAdd shapes.\n\nReturn with <BEGIN_SHACL> line then Turtle then <END_SHACL>.\n\nMake sure not to invent missing elements.\n\nNo quantity encoding used.\n\nOk.",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_8efd4669b649b100",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n\n# Shape enforcing the Category B definition from IMO‑002\nvocab:ShipCategoryBDesignIceConditionShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:or (\n        # Alternative 1 – ship is **not** Category B (no further constraint)\n        [\n            a sh:NodeShape ;\n            sh:property [\n                sh:path vocab:shipCategory ;\n                sh:not [\n                    sh:hasValue vocab:polarShipCategoryB\n                ] ;\n                sh:message \"Ship is not Category B; the Category B design‑ice‑condition requirement does not apply.\" ;\n            ] ;\n        ]\n        # Alternative 2 – ship **is** Category B and therefore must meet the design‑ice condition\n        [\n            a sh:NodeShape ;\n            sh:property [\n                sh:path vocab:shipCategory ;\n                sh:hasValue vocab:polarShipCategoryB ;\n                sh:message \"Ship must be classified as Category B.\" ;\n            ] ;\n            sh:property [\n                sh:path vocab:designIceCondition ;\n                sh:hasValue vocab:thinFirstYearIceWithPossibleOldIceInclusions ;\n                sh:message \"Category B ships must be designed for operation in at least thin first‑year ice, which may include old‑ice inclusions (IMO‑002).\" ;\n            ] ;\n        ]\n    ) .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 20691,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 20032,
+        "input_tokens_per_turn": [
+          20691
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 1872,
+      "output_tokens_details": {
+        "reasoning_tokens": 1477,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          1872
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 22563
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 10.60706633402151,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 20617,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 37641,
+    "input_plus_output_lower_bound": 36617,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 71480,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 20691,
+    "actual_input_minus_content_tokens": 74
+  }
+}

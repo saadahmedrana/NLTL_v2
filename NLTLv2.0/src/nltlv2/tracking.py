@@ -42,7 +42,7 @@ def structural_fingerprint(code):
 class Tracker:
  def __init__(self):self.catalog={};self.attempts=[]
  def prior_semantic_issues(self):
-  return [dict(issue_id=e['finding'].obligation_id,last_seen_version=e['finding'].version,last_seen_sha256=e['finding'].candidate_sha256,finding=e['finding'].asdict()) for e in self.catalog.values() if e['finding'].assessment in ['MODEL_INTERPRETATION','UNRESOLVED_CONTEXT'] and e['state']!='RESOLVED']
+  return [dict(issue_id=e['finding'].obligation_id,last_seen_version=e['finding'].version,last_seen_sha256=e['finding'].candidate_sha256,finding=e['finding'].asdict()) for e in self.catalog.values() if e['finding'].assessment in ['MODEL_INTERPRETATION','MODEL_FEEDBACK','UNRESOLVED_CONTEXT','UNSUPPORTED_OR_CONTRADICTED_TECHNICAL_CLAIM'] and e['state']!='RESOLVED']
  def observe(self,c,findings,*,static_complete=True,review=None,runtime_complete=False):
   if any(f.version!=c.version or f.candidate_sha256!=c.sha256 for f in findings):raise ValueError('STALE_TRACKING_FINDING')
   current={f.key:f for f in findings};changes={k:[] for k in ['new','resolved','persistent','regressed','unassessable']};details=[]
@@ -53,12 +53,13 @@ class Tracker:
     state='NEW' if not entry else 'REGRESSED' if entry['state']=='RESOLVED' else 'PERSISTENT';entry=dict(finding=f,state=state)
    else:
     old=entry['finding']
-    if old.assessment in ['MODEL_INTERPRETATION','UNRESOLVED_CONTEXT']:state=reconciled.get(old.obligation_id,'UNASSESSABLE')
+    if entry['state']=='RESOLVED':state='RESOLVED'
+    elif old.assessment in ['MODEL_INTERPRETATION','MODEL_FEEDBACK','UNRESOLVED_CONTEXT','UNSUPPORTED_OR_CONTRADICTED_TECHNICAL_CLAIM']:state=reconciled.get(old.obligation_id,'UNASSESSABLE')
     elif old.assessment=='CONFIRMED_CANDIDATE_QUERY_ERROR':state='RESOLVED' if runtime_complete else 'UNASSESSABLE'
     else:state='RESOLVED' if static_complete else 'UNASSESSABLE'
     entry['state']=state
    self.catalog[key]=entry;changes[state.lower()].append(key);old=entry['finding']
-   details.append(dict(key=key,state=state,issue_id=old.obligation_id,assessment=old.assessment,location=old.location,location_version=old.version,location_candidate_sha256=old.candidate_sha256,location_is_current=f is not None,current_version=c.version,current_sha256=c.sha256,model_resolution_is_not_independent_proof=old.assessment in ['MODEL_INTERPRETATION','UNRESOLVED_CONTEXT']))
+   details.append(dict(key=key,state=state,issue_id=old.obligation_id,assessment=old.assessment,location=old.location,location_version=old.version,location_candidate_sha256=old.candidate_sha256,location_is_current=f is not None,current_version=c.version,current_sha256=c.sha256,model_resolution_is_not_independent_proof=old.assessment in ['MODEL_INTERPRETATION','MODEL_FEEDBACK','UNRESOLVED_CONTEXT','UNSUPPORTED_OR_CONTRADICTED_TECHNICAL_CLAIM']))
   failures=sorted(f.key for f in findings if f.blocking);previous=self.attempts[-1] if self.attempts else None;fingerprint=structural_fingerprint(c.code)
   repeat=bool(previous and failures and previous['failure_ids']==failures);exact=bool(previous and previous['sha256']==c.sha256);older=[a['version'] for a in self.attempts[:-1] if a['structural_fingerprint']==fingerprint]
   row=dict(version=c.version,sha256=c.sha256,structural_fingerprint=fingerprint,failure_ids=failures,unchanged_candidate=exact,oscillation=bool(older and previous['structural_fingerprint']!=fingerprint),returns_to_versions=older,consecutive_same_failure_set=previous['consecutive_same_failure_set']+1 if repeat else 1 if failures else 0,consecutive_unchanged=previous['consecutive_unchanged']+1 if exact else 0)

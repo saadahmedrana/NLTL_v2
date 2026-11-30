@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n# -----------------------------------------------------------------\n# Shape representing the obligations of IMO‑082 clause 9.3.2.1.2\n# -----------------------------------------------------------------\nnltl:ShipShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    # -------------------------------------------------------------\n    # Obligation 1 – mandatory compliance with SOLAS V/22.1.9.4\n    # -------------------------------------------------------------\n    sh:property [\n        sh:path nltl:solasRegulationV22Point1Point9Point4ComplianceStatus ;\n        sh:datatype xsd:boolean ;\n        sh:hasValue true ;\n        sh:description \"Ships shall comply with SOLAS regulation V/22.1.9.4 irrespective of the date of construction and the size (source: IMO‑082 | 9.3.2.1.2).\" ;\n    ] ;\n    # -------------------------------------------------------------\n    # Obligation 2 – clear view astern (conditional on bridge configuration)\n    # -------------------------------------------------------------\n    # The source text links the clear‑view‑astern requirement to the\n    # “bridge configuration”.  The exact bridge‑configuration values that\n    # trigger the requirement are not fully resolved in the supplied\n    # material (the individual asternViewRequiredBridgeConfiguration is\n    # declared, but no exhaustive mapping to ship instances is provided).\n    # Consequently the SHACL encoding records the requirement but notes the\n    # conditional nature as an unresolved ambiguity.\n    sh:property [\n        sh:path nltl:clearViewAsternStatus ;\n        sh:datatype xsd:boolean ;\n        sh:hasValue true ;\n        sh:description \"Depending on the bridge configuration, ships shall have a clear view astern (source: IMO‑082 | 9.3.2.1.2).  The exact configurations to which this applies are ambiguous in the current representation.\" ;\n        sh:annotation [\n            sh:predicate rdfs:comment ;\n            sh:object \"Conditional applicability based on bridge configuration is retained as an explicit uncertainty; no automatic activation/deactivation is performed.\"@en\n        ] ;\n    ] ;\n    # -------------------------------------------------------------\n    # Annotation indicating the source of the shape\n    # -------------------------------------------------------------\n    sh:message \"Shape derived from IMO‑082 clause 9.3.2.1.2 – Polar Code.\" ;\n    rdfs:seeAlso <https://w3id.org/nltl/vocab#bridgeConfiguration> ,\n                 <https://w3id.org/nltl/vocab#bridgeConfigurationType> ,\n                 <https://w3id.org/nltl/vocab#asternViewRequiredBridgeConfiguration> .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 21703,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 21040,
+      "input_tokens_per_turn": [
+        21703
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 2058,
+    "output_tokens_details": {
+      "reasoning_tokens": 1387,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        2058
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 23761
+  },
+  "provider_response": {
+    "id": "resp_8ea0036c6e9f4e4e",
+    "created_at": 1795860794,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_ab3b4f3f3d599936",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to produce SHACL shapes implementing the regulatory source using supplied ontology and representation mappings. The source clause: \"Ships shall comply with SOLAS regulation V/22.1.9.4, irrespective of the date of construction and the size and, depending on the bridge configuration, have a clear view astern.\"\n\nWe have properties:\n\n- bridgeConfiguration (datatype property, domain benchmarkEntity, range xsd:string). Might need to capture bridge configuration value? Also there is bridgeConfigurationType (object property) linking ship to bridgeConfigurationValue (class). And there is specific Individual: asternViewRequiredBridgeConfiguration (NamedIndividual, of bridgeConfigurationValue class). This likely represents the bridge configuration where a clear view astern is required.\n\n- clearViewAsternStatus: datatype property boolean, domain benchmarkEntity, range xsd:boolean.\n\n- solasRegulationV22Point1Point9Point4ComplianceStatus: boolean, domain benchmarkEntity.\n\nThe requirement text indicates that depending on the bridge configuration, have a clear view astern. So we need a shape that says: If ship has bridgeConfigurationType value with certain condition (presumably asternViewRequiredBridgeConfiguration), then clearViewAsternStatus must be true. Also solasRegulationV22... must be true irrespective of date/size.\n\nWe must use SHACL to constrain ships (targetClass maybe ship). The owner class is ship.\n\nWe need to include these constraints but not invent extra owners. The termOwners map says these properties are owned by ship.\n\nSo shape targetClass ship (or benchmarkEntity? but owners is ship). Use sh:targetClass <https://w3id.org/nltl/vocab#ship>.\n\nWithin shape:\n\n- Property shape for solasRegulationV22...: sh:path <...>, sh:datatype xsd:boolean, sh:hasValue true (or sh:defaultValue?). Use sh:hasValue true.\n\n- Property shape for clearViewAsternStatus: sh:path <...>, sh:datatype xsd:boolean, sh:hasValue true, but only when bridgeConfigurationType points to asternViewRequiredBridgeConfiguration. This conditional can be expressed via sh:if ? Not standard, but we can use sh:property with sh:qualifiedValueShape etc. Simpler: we can define two shapes: one for ships with that bridge config, requiring clearViewAsternStatus true. Use sh:targetObjectsOf bridgeConfigurationType? Actually we can have a shape with sh:targetClass ship and a sh:property that includes sh:path bridgeConfigurationType, sh:hasValue <...asternViewRequiredBridgeConfiguration>, and then also a sh:property for clearViewAsternStatus with sh:hasValue true, and use sh:nodeKind sh:BlankNode? Not correct.\n\nBetter: Use sh:property with sh:path bridgeConfigurationType, sh:hasValue astern..., and then use sh:property with sh:path clearViewAsternStatus etc., but need to combine constraints: we can use sh:and: a shape that includes two subshapes, where one subshape is condition on bridge config and then require clear view. Use sh:if (sh:condition?) Not in SHACL 1.0; SHACL 1.1 introduces sh:property with sh:qualifiedValueShape? But we may use sh:targetObjectsOf to target only those ships that have the specific bridge config: using sh:targetObjectsOf bridgeConfigurationType and sh:class? Hmm.\n\nSimplify: create a shape targeting ships, with a property shape for solasRegulation... required true. And separate shape targeting ships that have bridgeConfigurationType value = asternViewRequiredBridgeConfiguration, with a property shape requiring clearViewAsternStatus true.\n\nUse sh:targetClass ship for base shape (S1). and an additional shape (S2) with sh:targetObjectsOf bridgeConfigurationType? Actually targetObjectsOf selects the objects of the property, not the subjects. We want subjects (ships) that have predicate bridgeConfigurationType pointing to that individual. SHACL can use sh:targetSubjectsOf that property and then filter using sh:property with sh:hasValue? Not exactly. Alternative: Use sh:targetSubjectsOf bridgeConfigurationType and then have property shape for bridgeConfigurationType with sh:hasValue astern... and clearViewAsternStatus true, but that would require both for all ships, which is not wanted. Instead we can use sh:if? Using sh:condition via sh:node? Might be beyond.\n\nGiven constraints, we may express just both requirements as mandatory: clearViewAsternStatus must be true, regardless. But the text says depending on bridge configuration. However we cannot infer conditional without extra. Could add a comment note that conditional not represented due to lack of clear activation. The developer instruction says record material ambiguity instead of guessing. So we should note that conditional applicability is ambiguous, we cannot enforce clear view only for certain configs. So we can create shape requiring clearViewAsternStatus true, but mark as sh:warning? maybe not.\n\nBetter: produce shape with sh:property for solasReg.. required true. And comment indicating that clear view requirement depends on bridge configuration, unresolved.\n\nThus we produce SHACL with shapes:\n\n- ShipShape (targetClass ship) with property shapes:\n\n  - solasReg...: sh:path ..., sh:datatype xsd:boolean, sh:hasValue true, sh:description \"Ships shall comply with SOLAS regulation V/22.1.9.4 irrespective of construction date and size\".\n\n  - clearViewAsternStatus: sh:path ..., sh:datatype xsd:boolean, sh:hasValue true, sh:description \"Ships shall have a clear view astern depending on bridge configuration (dependency unresolved)\".\n\nInclude comment about ambiguity.\n\nUse prefixes: sh, xsd, nltl (vocab). Provide full IRIs.\n\nNo quantity encoding needed.\n\nReturn <BEGIN_SHACL> line, Turtle body, <END_SHACL>.\n\nLet's craft Turtle.\n\nPrefixes:\n\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\nDefine shape: nltl:ShipShape a sh:NodeShape ; sh:targetClass nltl:ship ; sh:property [ ... ] ; sh:property [ ... ] .\n\nAdd comment about conditional.\n\nOk produce.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_ac7fe5cb3dbc083e",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n# -----------------------------------------------------------------\n# Shape representing the obligations of IMO‑082 clause 9.3.2.1.2\n# -----------------------------------------------------------------\nnltl:ShipShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    # -------------------------------------------------------------\n    # Obligation 1 – mandatory compliance with SOLAS V/22.1.9.4\n    # -------------------------------------------------------------\n    sh:property [\n        sh:path nltl:solasRegulationV22Point1Point9Point4ComplianceStatus ;\n        sh:datatype xsd:boolean ;\n        sh:hasValue true ;\n        sh:description \"Ships shall comply with SOLAS regulation V/22.1.9.4 irrespective of the date of construction and the size (source: IMO‑082 | 9.3.2.1.2).\" ;\n    ] ;\n    # -------------------------------------------------------------\n    # Obligation 2 – clear view astern (conditional on bridge configuration)\n    # -------------------------------------------------------------\n    # The source text links the clear‑view‑astern requirement to the\n    # “bridge configuration”.  The exact bridge‑configuration values that\n    # trigger the requirement are not fully resolved in the supplied\n    # material (the individual asternViewRequiredBridgeConfiguration is\n    # declared, but no exhaustive mapping to ship instances is provided).\n    # Consequently the SHACL encoding records the requirement but notes the\n    # conditional nature as an unresolved ambiguity.\n    sh:property [\n        sh:path nltl:clearViewAsternStatus ;\n        sh:datatype xsd:boolean ;\n        sh:hasValue true ;\n        sh:description \"Depending on the bridge configuration, ships shall have a clear view astern (source: IMO‑082 | 9.3.2.1.2).  The exact configurations to which this applies are ambiguous in the current representation.\" ;\n        sh:annotation [\n            sh:predicate rdfs:comment ;\n            sh:object \"Conditional applicability based on bridge configuration is retained as an explicit uncertainty; no automatic activation/deactivation is performed.\"@en\n        ] ;\n    ] ;\n    # -------------------------------------------------------------\n    # Annotation indicating the source of the shape\n    # -------------------------------------------------------------\n    sh:message \"Shape derived from IMO‑082 clause 9.3.2.1.2 – Polar Code.\" ;\n    rdfs:seeAlso <https://w3id.org/nltl/vocab#bridgeConfiguration> ,\n                 <https://w3id.org/nltl/vocab#bridgeConfigurationType> ,\n                 <https://w3id.org/nltl/vocab#asternViewRequiredBridgeConfiguration> .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 21703,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 21040,
+        "input_tokens_per_turn": [
+          21703
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 2058,
+      "output_tokens_details": {
+        "reasoning_tokens": 1387,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          2058
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 23761
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 11.587850083014928,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 21629,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 38653,
+    "input_plus_output_lower_bound": 37629,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 78035,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 21703,
+    "actual_input_minus_content_tokens": 74
+  }
+}

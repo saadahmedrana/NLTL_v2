@@ -1,0 +1,78 @@
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix qudt:  <http://qudt.org/schema/qudt/> .
+@prefix unit:  <http://qudt.org/vocab/unit/> .
+@prefix nltl:  <https://w3id.org/nltl/vocab#> .
+@prefix ex:    <http://example.org/shapes#> .
+
+# -----------------------------------------------------------------
+# Shape that encodes the icing‑allowance constraints for ships
+# operating where ice accretion is likely.
+# -----------------------------------------------------------------
+ex:IcingAllowanceShape
+    a sh:NodeShape ;
+    sh:targetClass <https://w3id.org/nltl/vocab#ship> ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Icing‑allowance values or derived area/moment relationships are missing or inconsistent for a ship where ice accretion is likely." ;
+        sh:ask """
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            PREFIX unit: <http://qudt.org/vocab/unit/>
+            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+
+            ASK {
+                # The ship must be flagged as operating in ice‑accretion conditions
+                ?this nltl:iceAccretionLikely true .
+
+                # ---- Deck icing allowance (30 kg / m²) ----
+                ?this nltl:deckIcingAllowance ?deckVal .
+                ?deckVal qudt:numericValue ?deckNum ;
+                         qudt:unit unit:KiloGM-PER-M2 .
+                FILTER ( ?deckNum = 30 )
+
+                # ---- Side icing allowance (7.5 kg / m²) ----
+                ?this nltl:sideIcingAllowance ?sideVal .
+                ?sideVal qudt:numericValue ?sideNum ;
+                         qudt:unit unit:KiloGM-PER-M2 .
+                FILTER ( ?sideNum = 7.5 )
+
+                # ---- Discontinuous surface projected area = 1.05 × continuous surface projected area ----
+                ?this nltl:continuousSurfaceProjectedArea ?contArea .
+                ?contArea qudt:numericValue ?contNum ;
+                          qudt:unit unit:M2 .
+                ?this nltl:discontinuousSurfaceProjectedArea ?discArea .
+                ?discArea qudt:numericValue ?discNum .
+                FILTER ( ABS( ?discNum - ( ?contNum * 1.05 ) ) < 1e-6 )
+
+                # ---- Discontinuous surface static moment = 1.10 × continuous surface static moment ----
+                ?this nltl:continuousSurfaceStaticMoment ?contMoment .
+                ?contMoment qudt:numericValue ?contMNum ;
+                            qudt:unit unit:KiloN-M .
+                ?this nltl:discontinuousSurfaceStaticMoment ?discMoment .
+                ?discMoment qudt:numericValue ?discMNum .
+                FILTER ( ABS( ?discMNum - ( ?contMNum * 1.10 ) ) < 1e-6 )
+            }
+        """ ;
+    ] .
+
+# -----------------------------------------------------------------
+# Helper shapes that define the required literal structure for the
+# quantity‑value instances referenced above (optional – they make the
+# model more explicit but are not strictly required for validation).
+# -----------------------------------------------------------------
+ex:QuantityValueShape
+    a sh:NodeShape ;
+    sh:targetClass qudt:QuantityValue ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+        sh:minCount 1 ; sh:maxCount 1
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:nodeKind sh:IRI ;
+        sh:minCount 1 ; sh:maxCount 1
+    ] .

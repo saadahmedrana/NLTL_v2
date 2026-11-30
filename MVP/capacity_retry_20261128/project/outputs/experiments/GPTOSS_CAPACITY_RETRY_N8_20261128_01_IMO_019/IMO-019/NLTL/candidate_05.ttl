@@ -1,0 +1,40 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix qunit: <http://qudt.org/vocab/unit/> .
+@prefix : <http://example.org/> .
+@base <http://example.org/> .
+
+:ShipShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:ship ;
+    sh:sparql [
+        a sh:SPARQLSelect ;
+        sh:message "When a ship is intended to operate in low air temperature the Polar Service Temperature (PST) must be specified, be at least 10 °C below the lowest MDLT for the intended area/season, and all required systems must be functional at that PST." ;
+        sh:select """
+            SELECT $this ("PST/MDLT/requiredSystems violation" AS ?message) WHERE {
+                # The ship operates in low‑air‑temperature conditions
+                $this nltl:shipOperatesInLowAirTemperature true .
+
+                # Gather the required values (optional because they may be missing)
+                OPTIONAL { $this nltl:polarServiceTemperature ?pst . }
+                OPTIONAL { $this nltl:lowestMdlt ?mdlt . }
+                OPTIONAL { $this nltl:requiredSystemsFunctionalAtPst ?reqSys . }
+
+                # Extract numeric values from the QuantityValue nodes
+                OPTIONAL { ?pst qudt:numericValue ?pstVal . }
+                OPTIONAL { ?mdlt qudt:numericValue ?mdltVal . }
+
+                # Violation conditions:
+                # • PST not present OR MDLT not present OR required‑systems flag not true
+                # • OR numeric comparison fails (PST must be ≤ MDLT − 10)
+                FILTER (
+                    !bound(?pst) ||
+                    !bound(?mdlt) ||
+                    (!bound(?reqSys) || ?reqSys != true) ||
+                    (!bound(?pstVal) || !bound(?mdltVal) || ?pstVal > ( ?mdltVal - 10 ))
+                )
+            }
+        """ ;
+    ] .

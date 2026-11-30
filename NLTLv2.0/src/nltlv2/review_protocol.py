@@ -132,18 +132,40 @@ def response_format(config,schema=None):
 
 # Current production contract. Legacy schema above exists only for explicitly
 # offline regression controls, and is rejected by Runner for live transports.
-def reviewer_schema(max_issues=12,strict=False,primary_clause=None,*,changes=(),gaps=(),findings=(),version=4,questions=()):
+def reviewer_schema(max_issues=12,strict=False,primary_clause=None,*,changes=(),gaps=(),findings=(),version=4,questions=(),iterative=False,issues=(),final=False,conflicts=(),binary=False,interface=None):
  if version==3:return legacy_reviewer_schema(max_issues,strict,primary_clause)
  def obj(properties,required=None):return dict(type='object',properties=properties,required=list(properties) if required is None else required,additionalProperties=False)
  text=dict(type='string',minLength=1)
- ref={'anyOf':[text,obj(dict(id=text,start={'type':'integer'},end={'type':'integer'},quote=text),['id'])]}
+ evidence_id={'type':'string','enum':interface['evidence_ids']} if interface else text
+ ref={'anyOf':[evidence_id,obj(dict(id=evidence_id,start={'type':'integer'},end={'type':'integer'},quote=text),['id'])]}
  refs=dict(type='array',items=ref,minItems=1,maxItems=8)
  location=obj(dict(start={'type':'integer'},end={'type':'integer'},unit={'type':'string','enum':['lines','characters']}),['start','end'])
+ if interface:
+  location['properties']['unit']={'type':'string','enum':['lines']}
+  for k in ['start','end']:location['properties'][k].update(minimum=1,maximum=interface['code_lines'])
  operand=obj(dict(property=text,path={'type':'array','items':text,'minItems':1},role={'type':'string','enum':['PROPERTY','NUMERIC_OPERAND']},unit=text,datatype=text),['property','path','role'])
  issue=obj(dict(description=text,evidence=refs,location=location,suggestion=text,operands={'type':'array','items':operand,'minItems':1,'maxItems':8}),['description','evidence','location','suggestion'])
+ if iterative:issue['properties']['kind']={'type':'string','enum':['TECHNICAL','REGULATORY']};issue['required'].append('kind')
+ if final:
+  issue['properties'].pop('suggestion');issue['properties'].pop('operands');issue['required'].remove('suggestion')
+ if interface:
+  support_id={'type':'string','enum':interface['support_ids']}
+  support_ref={'anyOf':[support_id,obj(dict(id=support_id,start={'type':'integer'},end={'type':'integer'},quote=text),['id'])]}
+  support_refs=dict(type='array',items=support_ref,minItems=1,maxItems=8)
+  issue['properties']['evidence']=support_refs
+  if interface.get('source_selector'):
+   issue['properties']['source']={'type':'string','enum':interface['source_ids']};issue['required'].append('source')
+   issue['properties']['evidence']=dict(type='array',items=support_ref,maxItems=8);issue['required'].remove('evidence')
+  issue['properties']['kind']={'type':'string','enum':['REGULATORY']}
+  issue['properties'].pop('operands',None)
  if findings:issue['properties']['addresses']={'type':'array','items':{'enum':list(findings)},'uniqueItems':True}
+ if interface:
+  technical_props=dict(kind={'type':'string','enum':['TECHNICAL']},finding={'type':'string','enum':interface['technical_ids']},description=text)
+  if not final:technical_props['suggestion']=text
+  technical=obj(technical_props)
+  issue={'anyOf':[technical,issue]} if interface['technical_ids'] else issue
  question=obj(dict(missing=text,why=text,kind={'type':'string','enum':['source','schema']},reference={'type':'string','minLength':1,'maxLength':100},section=text,evidence={'type':'array','items':ref,'maxItems':8}),['missing','why','kind'])
- properties=dict(assessment={'type':'string','enum':['APPROVE','HUMAN_REVIEW_REQUIRED','REJECT']},issues={'type':'array','items':issue,'maxItems':max_issues},questions={'type':'array','items':question,'maxItems':3})
+ properties=dict(assessment={'type':'string','enum':['APPROVE','REVISE'] if binary else ['APPROVE','HUMAN_REVIEW_REQUIRED','REJECT']},issues={'type':'array','items':issue,'maxItems':max_issues},questions={'type':'array','items':question,'maxItems':3})
  if changes:
   change=obj(dict(id={'enum':list(changes)},disposition={'type':'string','enum':['SUPPORTED','REGRESSION','UNRESOLVED']},reason=text,evidence=refs,issue={'type':'integer','minimum':0}),['id','disposition','reason','evidence'])
   properties['change_review']={'type':'array','items':change,'minItems':len(changes),'maxItems':len(changes)}
@@ -152,7 +174,26 @@ def reviewer_schema(max_issues=12,strict=False,primary_clause=None,*,changes=(),
  if questions:
   disposition=obj(dict(id={'enum':list(questions)},disposition={'enum':['RESOLVED','WITHDRAWN','STILL_UNRESOLVED']},why=text,evidence={'type':'array','items':ref,'maxItems':8}),['id','disposition','why'])
   properties['question_review']={'type':'array','items':disposition,'minItems':len(questions),'maxItems':len(questions)}
- schema=obj(properties);schema['description']=compact_contract_instructions()+(' '+prior_question_instructions() if questions else '');return schema
+ if iterative and issues:
+  properties['issue_review']={'type':'array','items':obj(dict(id={'enum':list(issues)},disposition={'enum':['RESOLVED','WITHDRAWN','STILL_PRESENT','UNASSESSABLE']},why=text,evidence=refs)),'minItems':len(issues),'maxItems':len(issues)}
+ if conflicts:
+  properties['conflict_review']={'type':'array','items':obj(dict(id={'enum':list(conflicts)},disposition={'enum':['RESOLVED','WITHDRAWN','STILL_UNRESOLVED']},why=text,evidence={'type':'array','items':ref,'maxItems':8})),'minItems':len(conflicts),'maxItems':len(conflicts)}
+ if interface:
+  for field in ['change_review','issue_review']:
+   if field in properties:properties[field]['items']['properties']['evidence']=support_refs
+  for field in ['question_review','conflict_review']:
+   if field in properties:properties[field]['items']['properties']['evidence']=dict(type='array',items=support_ref,maxItems=8)
+ schema=obj(properties);schema['description']=compact_contract_instructions()+(' '+prior_question_instructions() if questions else '');
+ if iterative:schema['description']+=' Issue kind is TECHNICAL or REGULATORY. REGULATORY requires supplied SOURCE evidence; TECHNICAL requires supplied schema/scope or actual TECHNICAL_DIAGNOSTIC evidence. Use addresses for the exact supplied F diagnostic being explained; aliases never turn an analyzer limitation into a confirmed defect. Description explains why the cited evidence implies the defect. Minor style/documentation concerns alone are not material issues. Assess every prior I ID with evidence and an explanation; STILL_PRESENT needs a current issue, UNASSESSABLE blocks approval. No unavailable analysis may be described as passed.'
+ if conflicts:schema['description']+=' Each supplied unresolved R ID needs one conflict_review. These are unaccepted proposal/representation concerns, NOT confirmed defects or repair permission. RESOLVED/WITHDRAWN require current source/schema/scope evidence and an explanation addressing the original concern; invalid proposal metadata alone does not dispose of the underlying concern. STILL_UNRESOLVED states exactly what a human must check and blocks APPROVE. Do not invent missing mappings.'
+ if final:schema['description']=schema['description'].replace('actionable','supported material')+' Final assessment only: decide and explain supported material findings or uncertainty; do not propose a correction or request another code revision.'
+ if interface:
+  schema['description']+=' Technical feedback uses kind=TECHNICAL, finding=one supplied F ID, description, and suggestion for ordinary review (no suggestion for final assessment). Software binds the exact existing diagnostic, candidate hash and checker location; never invent or repeat E evidence or a code range for that form. Regulatory feedback uses kind=REGULATORY, supplied E evidence, inclusive one-based LINE locations, description and ordinary suggestion. Evidence values must be IDs from the supplied enum, never diagnostic sentences. Do not emit structured operand proposals. Existing diagnostics establish technical observations, not regulatory correctness or correctness of your suggested fix.'
+ if interface and interface.get('source_selector'):schema['description']+=' A REGULATORY issue requires source=<one actual SOURCE ID from regulatory_source_options>. Supporting evidence is optional and does not replace source. Never label a schema/RDF fact as a source. Report a specific material code discrepancy, not a restatement of the requirement. TECHNICAL F feedback alone is sufficient for REVISE when it explains the supplied error.'
+ if binary:
+  schema['description']=schema['description'].replace('REJECT needs an actionable code issue.','REVISE needs supported correction or explicit uncertainty feedback.').replace('HUMAN_REVIEW_REQUIRED','REVISE').replace('REJECT','REVISE')
+  schema['description']+=' Ordinary reviewer decisions are ONLY APPROVE or REVISE. REVISE sends feedback to the same generator, including explicitly uncertain information and preservation instructions. It need not assert a confirmed code defect when missing information, an unassessable obligation or supplied technical blockers remain. Do not invent defects to fit this decision. Human review is reserved for the final approver at the candidate cap.'
+ return schema
 
 def prior_question_instructions():
  return 'For each prior_context_questions ID return one question_review disposition: RESOLVED explains how supplied evidence answers it; WITHDRAWN explains why the earlier concern was mistaken/nonmaterial; both need current supporting evidence references. STILL_UNRESOLVED explains what remains missing and blocks APPROVE. Cover every prior question exactly once; do not repeat it as a new question while closing it. Empty current questions or APPROVE alone never closes prior questions. Software owns stable IDs, original text, provenance and retrieval history. Explanatory validity remains a model judgment, not deterministic proof. '
@@ -178,6 +219,9 @@ def contract_shape_errors(value,schema,path='$'):
  if 'anyOf' in schema:
   variants=[contract_shape_errors(value,s,path) for s in schema['anyOf']]
   if any(not v for v in variants):return []
+  if isinstance(value,dict) and 'kind' in value:
+   for branch,branch_errors in zip(schema['anyOf'],variants):
+    if value['kind'] in branch.get('properties',{}).get('kind',{}).get('enum',[]):return branch_errors
   for branch,branch_errors in zip(schema['anyOf'],variants):
    if branch.get('type')=='object' and isinstance(value,dict) or branch.get('type')=='string' and isinstance(value,str):return branch_errors
   error('INVALID_FIELD_TYPE','One documented reference form');return errors
@@ -196,5 +240,13 @@ def contract_shape_errors(value,schema,path='$'):
  if kind=='array':
   if schema.get('uniqueItems') and len({json.dumps(v,sort_keys=True) for v in value})!=len(value):error('DUPLICATE_REVIEW_ITEM','Unique items')
   for i,v in enumerate(value):errors+=contract_shape_errors(v,schema['items'],path+'['+str(i)+']')
- if kind=='integer' and value<schema.get('minimum',value):error('REVIEW_FIELD_BOUND','Declared numeric bounds')
+ if kind=='integer' and (value<schema.get('minimum',value) or value>schema.get('maximum',value)):error('REVIEW_FIELD_BOUND','Declared numeric bounds')
  return errors
+
+
+def interface_options(body):
+ """Compile only supplied identifiers/observations into the response contract."""
+ if not body or body.get('review_interface') not in ['diagnostic_refs_v1','diagnostic_refs_v2']:return None
+ bykey={f['finding_key']:f for f in body.get('deterministic_findings',[])}
+ eligible=[alias for alias,key in body.get('finding_aliases',{}).items() if key in bykey and bykey[key].get('confirmed') and bykey[key].get('blocking') and bykey[key]['category']!='UNRESOLVED_CONTEXT']
+ return dict(source_selector=body.get('review_interface')=='diagnostic_refs_v2',source_ids=[e['evidence_id'] for e in body['evidence_catalog']['entries'] if e['kind']=='SOURCE'],evidence_ids=[e['evidence_id'] for e in body['evidence_catalog']['entries']],support_ids=[e['evidence_id'] for e in body['evidence_catalog']['entries'] if e['kind'] in ['SOURCE','SCHEMA_TEXT','RDF_FACT','CALLER_DECLARATION']],technical_ids=eligible,code_lines=max(1,len(body['full_candidate'].splitlines())))

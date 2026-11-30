@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n\n# -----------------------------------------------------------------\n# Shape enforcing the communication‑equipment requirement for\n# ships that are intended to operate in low air temperature.\n# Requirement source: IMO‑098 | IMO_POLAR_CODE p.29 | 10.3.2.2\n# -----------------------------------------------------------------\n\nvocab:ShipLowTempCommunicationShape\n    a sh:NodeShape ;\n    rdfs:label \"Ship low‑air‑temperature communication equipment shape\" ;\n    sh:targetClass vocab:ship ;\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"For ships operating in low air temperature, each associated other survival craft must carry exactly one location‑signal device and exactly one on‑scene communication device.\" ;\n        sh:select \"\"\"\n            SELECT $this (COUNT(?craft) AS ?numCrafts)\n            WHERE {\n                $this vocab:shipOperatesInLowAirTemperature true .\n                $this vocab:hasOtherSurvivalCraft ?craft .\n                ?craft vocab:locationSignalDeviceCount ?locCount .\n                ?craft vocab:onSceneTransmitReceiveDeviceCount ?commCount .\n                FILTER ( ?locCount = 1 && ?commCount = 1 )\n            }\n            GROUP BY $this\n            HAVING ( COUNT(?craft) = 0 )\n        \"\"\" ;\n        # The ASK form is equivalent; the SELECT with HAVING produces a\n        # violation when the count of compliant crafts is zero.\n    ] .\n\n# -----------------------------------------------------------------\n# Optional auxiliary shapes that could be used to validate the\n# individual count properties on the otherSurvivalCraft instances.\n# They are provided for completeness but are not required for the\n# conditional enforcement above.\n# -----------------------------------------------------------------\n\nvocab:OtherSurvivalCraftLocationDeviceCountShape\n    a sh:NodeShape ;\n    rdfs:label \"Other survival craft must have exactly one location‑signal device\" ;\n    sh:targetClass vocab:otherSurvivalCraft ;\n    sh:property [\n        sh:path vocab:locationSignalDeviceCount ;\n        sh:datatype xsd:integer ;\n        sh:hasValue \"1\"^^xsd:integer ;\n        sh:message \"Each other survival craft must carry exactly one location‑signal device (count = 1).\" ;\n    ] .\n\nvocab:OtherSurvivalCraftOnSceneCommunicationCountShape\n    a sh:NodeShape ;\n    rdfs:label \"Other survival craft must have exactly one on‑scene communication device\" ;\n    sh:targetClass vocab:otherSurvivalCraft ;\n    sh:property [\n        sh:path vocab:onSceneTransmitReceiveDeviceCount ;\n        sh:datatype xsd:integer ;\n        sh:hasValue \"1\"^^xsd:integer ;\n        sh:message \"Each other survival craft must carry exactly one on‑scene communication device (count = 1).\" ;\n    ] .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 22142,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 21472,
+      "input_tokens_per_turn": [
+        22142
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 1988,
+    "output_tokens_details": {
+      "reasoning_tokens": 1270,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        1988
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 24130
+  },
+  "provider_response": {
+    "id": "resp_a78249dee9dcb4a7",
+    "created_at": 1795861270,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_902a45a2d7ef22f0",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to produce SHACL shapes representing the requirement. The requirement: For ships intended to operate in low air temperature, all other survival craft shall: 1) carry one device for transmitting signals for location; 2) carry one device for transmitting and receiving on-scene communications.\n\nWe have ontology terms: otherSurvivalCraft, locationSignalDevice, onSceneCommunicationDevice, hasLocationSignalDevice, hasOnSceneCommunicationDevice, locationSignalDeviceCount (datatype property), onSceneTransmitReceiveDeviceCount (datatype property). Also shipOperatesInLowAirTemperature property indicates applicability.\n\nWe need to create SHACL shapes that enforce the presence of these devices and counts = 1 for each otherSurvivalCraft, but only when shipOperatesInLowAirTemperature true (i.e., ship intended to operate in low air temperature). The owner of otherSurvivalCraft is ship via hasOtherSurvivalCraft. The devices are linked via hasLocationSignalDevice and hasOnSceneCommunicationDevice.\n\nWe also need to reflect quantity: count properties should be 1. Use sh:property with sh:path pointing to the counts, sh:datatype xsd:integer, sh:minCount 1, sh:maxCount 1, sh:equals 1? Actually to enforce value equal to 1, we can use sh:hasValue \"1\"^^xsd:integer or sh:in (1). Use sh:hasValue.\n\nAlso need to handle activation: shape targetClass maybe ship? But counts are on otherSurvivalCraft. Could targetClass otherSurvivalCraft but conditional on parent ship's shipOperatesInLowAirTemperature = true.\n\nIn SHACL, we can use sh:property with sh:qualifiedValueShape? Or use sh:if? There's sh:targetClass combined with sh:rule? simpler: Use sh:targetClass otherSurvivalCraft and have sh:property for hasLocationSignalDevice count? Actually the device count property is a datatype property on otherSurvivalCraft (domain otherSurvivalCraft). So shape targeting otherSurvivalCraft can require that locationSignalDeviceCount = 1 and onSceneTransmitReceiveDeviceCount = 1. But need to conditionally apply only if the containing ship has shipOperatesInLowAirTemperature true. For that, we can use sh:condition using sh:node or sh:property with sh:class? There's sh:if defined in SHACL-SPARQL? We can use sh:property with sh:sparql to implement conditional.\n\nSimplify: Use sh:sparql constraint that checks for each otherSurvivalCraft, find the ship via inverse of hasOtherSurvivalCraft? Actually hasOtherSurvivalCraft domain ship, range otherSurvivalCraft. So inverse: ?ship :hasOtherSurvivalCraft ?craft. If ?ship shipOperatesInLowAirTemperature true, then enforce counts =1 on ?craft.\n\nThus shape can target otherSurvivalCraft with sh:sparql constraint.\n\nAdditionally could have shape targeting ship to ensure it has otherSurvivalCraft relationships? Not needed.\n\nImplement SHACL with prefixes.\n\nUse exact IRIs as given.\n\nNeed to reference quantity encoding? Not required for shape, but may need to encode numeric value using qudt:numericValue? Not needed as count is integer.\n\nBut instruction: Use quantityEncoding.numeric_predicate and unit_predicate for quantities. Since counts are integers not quantities with units, ignore.\n\nThus produce SHACL graph.\n\nInclude prefixes: sh, xsd, rdf, rdfs, vocab (https://w3id.org/nltl/vocab#), qudt.\n\nDefine shape :OtherSurvivalCraftLocationDeviceShape a sh:NodeShape; sh:targetClass vocab:otherSurvivalCraft; sh:sparql ... or use sh:property with sh:hasValue.\n\nWe'll do a sh:property for locationSignalDeviceCount with sh:path vocab:locationSignalDeviceCount; sh:datatype xsd:integer; sh:hasValue \"1\"^^xsd:integer; sh:message.\n\nSimilarly for onSceneTransmitReceiveDeviceCount.\n\nBut conditional: use sh:filterShape with sh:condition? There is sh:node shape that can be nested with sh:or? Not simple.\n\nInstead create a shape targeting ship that has shipOperatesInLowAirTemperature true, and includes a sh:property that ensures existence of linked otherSurvivalCraft with counts =1. Could use sh:property path [sh:inversePath vocab:hasOtherSurvivalCraft]/vocab:locationSignalDeviceCount? Use inversePath to traverse.\n\nDefine shape :ShipLowTempCommunicationShape targetClass vocab:ship; sh:property with sh:path [sh:inversePath vocab:hasOtherSurvivalCraft]/vocab:locationSignalDeviceCount; sh:hasValue \"1\"^^xsd:integer; and another property for onScene. Also need to ensure shipOperatesInLowAirTemperature true condition: add sh:property for that with sh:hasValue true? Actually shape applies to ships regardless, but we need to enforce counts only when shipOperatesInLowAirTemperature true. Use sh:rule? Use sh:condition via sh:sparql.\n\nSimplify: Use sh:sparql that checks both.\n\nWe'll create a sh:NodeShape :ShipLowTempCommShape with sh:targetClass vocab:ship; sh:sparql ... query that selects ships where shipOperatesInLowAirTemperature true and then checks that all related otherSurvivalCraft have the required device counts.\n\nSPARQL constraint: ASK { \n  ?ship a vocab:ship ;\n        vocab:shipOperatesInLowAirTemperature true .\n  FILTER NOT EXISTS {\n    ?ship vocab:hasOtherSurvivalCraft ?craft .\n    ?craft vocab:locationSignalDeviceCount ?locCount .\n    FILTER(?locCount = 1) .\n    ?craft vocab:onSceneTransmitReceiveDeviceCount ?commCount .\n    FILTER(?commCount = 1)\n  }\n}\n\nBut need to ensure both counts =1 for each craft. The FILTER NOT EXISTS should find a craft with missing or incorrect counts. So failing craft triggers violation.\n\nThus shape.\n\nLet's write Turtle.\n\nInclude comment about ambiguity.\n\nAlso include labeling.\n\nProceed.",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_84ab1c57078c663c",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n\n# -----------------------------------------------------------------\n# Shape enforcing the communication‑equipment requirement for\n# ships that are intended to operate in low air temperature.\n# Requirement source: IMO‑098 | IMO_POLAR_CODE p.29 | 10.3.2.2\n# -----------------------------------------------------------------\n\nvocab:ShipLowTempCommunicationShape\n    a sh:NodeShape ;\n    rdfs:label \"Ship low‑air‑temperature communication equipment shape\" ;\n    sh:targetClass vocab:ship ;\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"For ships operating in low air temperature, each associated other survival craft must carry exactly one location‑signal device and exactly one on‑scene communication device.\" ;\n        sh:select \"\"\"\n            SELECT $this (COUNT(?craft) AS ?numCrafts)\n            WHERE {\n                $this vocab:shipOperatesInLowAirTemperature true .\n                $this vocab:hasOtherSurvivalCraft ?craft .\n                ?craft vocab:locationSignalDeviceCount ?locCount .\n                ?craft vocab:onSceneTransmitReceiveDeviceCount ?commCount .\n                FILTER ( ?locCount = 1 && ?commCount = 1 )\n            }\n            GROUP BY $this\n            HAVING ( COUNT(?craft) = 0 )\n        \"\"\" ;\n        # The ASK form is equivalent; the SELECT with HAVING produces a\n        # violation when the count of compliant crafts is zero.\n    ] .\n\n# -----------------------------------------------------------------\n# Optional auxiliary shapes that could be used to validate the\n# individual count properties on the otherSurvivalCraft instances.\n# They are provided for completeness but are not required for the\n# conditional enforcement above.\n# -----------------------------------------------------------------\n\nvocab:OtherSurvivalCraftLocationDeviceCountShape\n    a sh:NodeShape ;\n    rdfs:label \"Other survival craft must have exactly one location‑signal device\" ;\n    sh:targetClass vocab:otherSurvivalCraft ;\n    sh:property [\n        sh:path vocab:locationSignalDeviceCount ;\n        sh:datatype xsd:integer ;\n        sh:hasValue \"1\"^^xsd:integer ;\n        sh:message \"Each other survival craft must carry exactly one location‑signal device (count = 1).\" ;\n    ] .\n\nvocab:OtherSurvivalCraftOnSceneCommunicationCountShape\n    a sh:NodeShape ;\n    rdfs:label \"Other survival craft must have exactly one on‑scene communication device\" ;\n    sh:targetClass vocab:otherSurvivalCraft ;\n    sh:property [\n        sh:path vocab:onSceneTransmitReceiveDeviceCount ;\n        sh:datatype xsd:integer ;\n        sh:hasValue \"1\"^^xsd:integer ;\n        sh:message \"Each other survival craft must carry exactly one on‑scene communication device (count = 1).\" ;\n    ] .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 22142,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 21472,
+        "input_tokens_per_turn": [
+          22142
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 1988,
+      "output_tokens_details": {
+        "reasoning_tokens": 1270,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          1988
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 24130
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 11.304466791974846,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 22068,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 39092,
+    "input_plus_output_lower_bound": 38068,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 78042,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 22142,
+    "actual_input_minus_content_tokens": 74
+  }
+}

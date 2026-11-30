@@ -1,0 +1,137 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+
+# Shape that captures the propulsion‑design requirements of TRF‑081 (6.5.2.1‑6.5.2.2)
+nltl:ShipPropulsionDesignShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:ship ;
+    sh:label "Propulsion design calculations for ice class ships (TRF‑081)" ;
+    sh:message "One or more propulsion‑design calculations do not satisfy the constraints defined in TRF‑081 (6.5.2.1‑6.5.2.2)." .
+
+# 1. Forward ice thrust = 1.1 × forward blade force
+nltl:ShipPropulsionDesignShape
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """
+            SELECT $this WHERE {
+                $this nltl:forwardBladeForce ?fb .
+                ?fb qudt:numericValue ?fbVal .
+                ?fb qudt:unit unit:KiloN .
+                $this nltl:forwardIceThrust ?fit .
+                ?fit qudt:numericValue ?fitVal .
+                ?fit qudt:unit unit:KiloN .
+                BIND( ?fbVal * 1.1 AS ?expected ) .
+                FILTER ( ABS( ?fitVal - ?expected ) > 1e-6 )
+            }
+        """ ;
+        sh:message "Forward ice thrust (T_f) must be 1.1 × forward blade force (F_f) expressed in kN." ;
+    ] .
+
+# 2. Backward ice thrust = 1.1 × backward blade force
+nltl:ShipPropulsionDesignShape
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """
+            SELECT $this WHERE {
+                $this nltl:backwardBladeForce ?bb .
+                ?bb qudt:numericValue ?bbVal .
+                ?bb qudt:unit unit:KiloN .
+                $this nltl:backwardIceThrust ?bit .
+                ?bit qudt:numericValue ?bitVal .
+                ?bit qudt:unit unit:KiloN .
+                BIND( ?bbVal * 1.1 AS ?expected ) .
+                FILTER ( ABS( ?bitVal - ?expected ) > 1e-6 )
+            }
+        """ ;
+        sh:message "Backward ice thrust (T_b) must be 1.1 × backward blade force (F_b) expressed in kN." ;
+    ] .
+
+# 3. Forward design thrust = hydrodynamic bollard thrust + 2.2 × forward ice thrust
+nltl:ShipPropulsionDesignShape
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """
+            SELECT $this WHERE {
+                $this nltl:hydrodynamicBollardThrust ?ht .
+                ?ht qudt:numericValue ?htVal .
+                ?ht qudt:unit unit:KiloN .
+                $this nltl:forwardIceThrust ?fit .
+                ?fit qudt:numericValue ?fitVal .
+                ?fit qudt:unit unit:KiloN .
+                BIND( ?htVal + 2.2 * ?fitVal AS ?expected ) .
+                $this nltl:forwardPropellerShaftDesignThrust ?fdt .
+                ?fdt qudt:numericValue ?fdtVal .
+                ?fdt qudt:unit unit:KiloN .
+                FILTER ( ABS( ?fdtVal - ?expected ) > 1e-6 )
+            }
+        """ ;
+        sh:message "Forward propeller‑shaft design thrust (T_r, forward) must equal hydrodynamic bollard thrust (T) plus 2.2 × forward ice thrust (T_f) in kN." ;
+    ] .
+
+# 4. Backward design thrust = 1.5 × backward ice thrust
+nltl:ShipPropulsionDesignShape
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """
+            SELECT $this WHERE {
+                $this nltl:backwardIceThrust ?bit .
+                ?bit qudt:numericValue ?bitVal .
+                ?bit qudt:unit unit:KiloN .
+                BIND( 1.5 * ?bitVal AS ?expected ) .
+                $this nltl:backwardPropellerShaftDesignThrust ?bdt .
+                ?bdt qudt:numericValue ?bdtVal .
+                ?bdt qudt:unit unit:KiloN .
+                FILTER ( ABS( ?bdtVal - ?expected ) > 1e-6 )
+            }
+        """ ;
+        sh:message "Backward propeller‑shaft design thrust (T_r, backward) must be 1.5 × backward ice thrust (T_b) in kN." ;
+    ] .
+
+# 5. The greater of the forward and backward design loads shall be the design load for **both** directions.
+nltl:ShipPropulsionDesignShape
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """
+            SELECT $this WHERE {
+                # hydrodynamic bollard thrust
+                $this nltl:hydrodynamicBollardThrust ?ht .
+                ?ht qudt:numericValue ?htVal .
+                ?ht qudt:unit unit:KiloN .
+
+                # forward ice thrust
+                $this nltl:forwardIceThrust ?fit .
+                ?fit qudt:numericValue ?fitVal .
+                ?fit qudt:unit unit:KiloN .
+
+                # backward ice thrust
+                $this nltl:backwardIceThrust ?bit .
+                ?bit qudt:numericValue ?bitVal .
+                ?bit qudt:unit unit:KiloN .
+
+                # expected forward and backward design thrusts
+                BIND( ?htVal + 2.2 * ?fitVal AS ?forwardDesign ) .
+                BIND( 1.5 * ?bitVal AS ?backwardDesign ) .
+
+                # the required design load (maximum of the two)
+                BIND( IF( ?forwardDesign > ?backwardDesign, ?forwardDesign, ?backwardDesign ) AS ?designLoad ) .
+
+                # actual recorded design thrusts
+                $this nltl:forwardPropellerShaftDesignThrust ?fdt .
+                ?fdt qudt:numericValue ?fdtVal .
+                ?fdt qudt:unit unit:KiloN .
+
+                $this nltl:backwardPropellerShaftDesignThrust ?bdt .
+                ?bdt qudt:numericValue ?bdtVal .
+                ?bdt qudt:unit unit:KiloN .
+
+                FILTER ( ABS( ?fdtVal - ?designLoad ) > 1e-6 ||
+                         ABS( ?bdtVal - ?designLoad ) > 1e-6 )
+            }
+        """ ;
+        sh:message "Both forward and backward propeller‑shaft design thrusts must equal the greater of (T + 2.2·T_f) and (1.5·T_b) as required by TRF‑081." ;
+    ] .

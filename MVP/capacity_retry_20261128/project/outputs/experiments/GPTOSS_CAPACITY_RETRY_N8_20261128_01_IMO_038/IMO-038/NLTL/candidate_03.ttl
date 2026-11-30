@@ -1,0 +1,151 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+@prefix vocab:<https://w3id.org/nltl/vocab#> .
+
+# Global prefix declarations for SHACL engine
+sh:declare [
+    sh:prefix "vocab" ;
+    sh:namespace "https://w3id.org/nltl/vocab#"
+] .
+sh:declare [
+    sh:prefix "qudt" ;
+    sh:namespace "http://qudt.org/schema/qudt/"
+] .
+sh:declare [
+    sh:prefix "unit" ;
+    sh:namespace "http://qudt.org/vocab/unit/"
+] .
+
+# -----------------------------------------------------------------
+# Shape that captures the ice‑damage extent requirements for ships
+# -----------------------------------------------------------------
+vocab:ShipDamageExtentShape
+    a sh:NodeShape ;
+    sh:targetClass vocab:ship ;
+    # flag indicating centre of damage relative to max breadth
+    sh:property [
+        sh:path vocab:damageCenterForwardOfMaxBreadth ;
+        sh:datatype xsd:boolean ;
+    ] ;
+    # longitudinal extent (percentage of upper ice waterline length)
+    sh:property [
+        sh:path vocab:longitudinalDamageExtent ;
+        sh:node vocab:LongitudinalDamageExtentValueShape ;
+    ] ;
+    # transverse penetration (fixed 760 mm)
+    sh:property [
+        sh:path vocab:transversePenetration ;
+        sh:node vocab:TransversePenetrationValueShape ;
+    ] ;
+    # vertical extent (limited by 20 % of draught or longitudinal extent)
+    sh:property [
+        sh:path vocab:verticalDamageExtent ;
+        sh:node vocab:VerticalDamageExtentValueShape ;
+    ] ;
+    # optional text describing allowed vertical positions
+    sh:property [
+        sh:path vocab:allowedVerticalPosition ;
+        sh:datatype xsd:string ;
+    ] ;
+    # -----------------------------------------------------------------
+    # SPARQL constraint: longitudinal extent must be 4.5 % or 1.5 %
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "LongitudinalDamageExtent must equal 4.5 % of UpperIceWaterlineLength when damageCenterForwardOfMaxBreadth is true, otherwise 1.5 %." ;
+        sh:select """ 
+            PREFIX vocab: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            SELECT $this ?expected ?actual
+            WHERE {
+                $this vocab:damageCenterForwardOfMaxBreadth ?centered .
+                $this vocab:upperIceWaterlineLength ?lenQV .
+                $this vocab:longitudinalDamageExtent ?ldegQV .
+                ?lenQV qudt:numericValue ?lenVal .
+                ?ldegQV qudt:numericValue ?actual .
+                BIND( IF(?centered, 0.045, 0.015) * ?lenVal AS ?expected )
+                FILTER ( ABS(?actual - ?expected) > 0.000001 )
+            }
+        """ ;
+    ] ;
+    # -----------------------------------------------------------------
+    # SPARQL constraint: transverse penetration must be exactly 760 mm
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "TransversePenetration must be 760 mm." ;
+        sh:select """ 
+            PREFIX vocab: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            SELECT $this ?val
+            WHERE {
+                $this vocab:transversePenetration ?tpQV .
+                ?tpQV qudt:numericValue ?val .
+                FILTER ( ABS(?val - 760) > 0.000001 )
+            }
+        """ ;
+    ] ;
+    # -----------------------------------------------------------------
+    # SPARQL constraint: vertical extent limits
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "VerticalDamageExtent must not exceed 20 % of UpperIceWaterlineDraught and must not exceed LongitudinalDamageExtent." ;
+        sh:select """ 
+            PREFIX vocab: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            SELECT $this ?vde ?maxFromDraught ?maxFromLongitudinal
+            WHERE {
+                $this vocab:verticalDamageExtent ?vdeQV .
+                $this vocab:upperIceWaterlineDraught ?draughtQV .
+                $this vocab:longitudinalDamageExtent ?ldegQV .
+                ?vdeQV qudt:numericValue ?vde .
+                ?draughtQV qudt:numericValue ?draught .
+                ?ldegQV qudt:numericValue ?ldeg .
+                BIND( 0.2 * ?draught AS ?maxFromDraught )
+                BIND( ?ldeg AS ?maxFromLongitudinal )
+                FILTER ( ?vde > ?maxFromDraught || ?vde > ?maxFromLongitudinal )
+            }
+        """ ;
+    ] .
+
+# -----------------------------------------------------------------
+# Quantity value shapes (ensure correct units and decimal values)
+# -----------------------------------------------------------------
+vocab:LongitudinalDamageExtentValueShape
+    a sh:NodeShape ;
+    # sh:targetClass removed per admission scope requirements
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:hasValue unit:M ;
+    ] .
+
+vocab:TransversePenetrationValueShape
+    a sh:NodeShape ;
+    # sh:targetClass removed per admission scope requirements
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:hasValue unit:MilliM ;
+    ] .
+
+vocab:VerticalDamageExtentValueShape
+    a sh:NodeShape ;
+    # sh:targetClass removed per admission scope requirements
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:hasValue unit:M ;
+    ] .

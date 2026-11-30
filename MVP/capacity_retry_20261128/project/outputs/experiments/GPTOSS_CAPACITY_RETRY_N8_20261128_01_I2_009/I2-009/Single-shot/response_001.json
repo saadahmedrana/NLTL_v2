@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix unit: <http://qudt.org/vocab/unit/> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix ex: <https://example.org/shapes#> .\n\n# -------------------------------------------------\n# Shape validating bow‑form related angle constraints\n# -------------------------------------------------\nex:ShipBowFormShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:property [\n        sh:path nltl:buttockAngle ;\n        sh:node ex:ButtockAngleValueShape ;\n    ] ;\n    sh:property [\n        sh:path nltl:normalFrameAngle ;\n        sh:node ex:NormalFrameAngleValueShape ;\n    ] .\n\nex:ButtockAngleValueShape\n    a sh:NodeShape ;\n    sh:property [\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minExclusive 0 ;\n        sh:maxExclusive 80 ;\n    ] ;\n    sh:property [\n        sh:path qudt:unit ;\n        sh:hasValue unit:DEG ;\n    ] .\n\nex:NormalFrameAngleValueShape\n    a sh:NodeShape ;\n    sh:property [\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minExclusive 10 ;\n    ] ;\n    sh:property [\n        sh:path qudt:unit ;\n        sh:hasValue unit:DEG ;\n    ] .\n\n# -------------------------------------------------\n# Shape validating the fixed aspect‑ratio in non‑bow\n# ice‑strengthened areas (AR = 3.6, unitless)\n# -------------------------------------------------\nex:NonBowAreaARShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:hullAreaAssignment ;\n    # the assignment must refer to the “other ice‑strengthened area”\n    sh:property [\n        sh:path nltl:assignedHullArea ;\n        sh:hasValue nltl:otherIceStrengthenedArea ;\n    ] ;\n    # the AR value linked to this assignment must be 3.6 (unitless)\n    sh:property [\n        sh:path nltl:loadPatchAspectRatio ;\n        sh:node ex:AspectRatioValueShape ;\n    ] .\n\nex:AspectRatioValueShape\n    a sh:NodeShape ;\n    sh:property [\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minInclusive 3.6 ;\n        sh:maxInclusive 3.6 ;\n    ] ;\n    sh:property [\n        sh:path qudt:unit ;\n        sh:hasValue unit:UNITLESS ;\n    ] .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 35694,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 35024,
+      "input_tokens_per_turn": [
+        35694
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 2591,
+    "output_tokens_details": {
+      "reasoning_tokens": 1908,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        2591
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 38285
+  },
+  "provider_response": {
+    "id": "resp_8d479985a0178772",
+    "created_at": 1795852476,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_aabae561a65dfeac",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to produce a SHACL shapes graph representing the constraints from requirement I2-009 clause I2.3.1 (iv) and (v). The schema includes properties like bowFormApplicability (boolean), buttockAngle (Quantity), normalFrameAngle (Quantity), loadPatchAspectRatio, nonBowLoadPatchHeight, nonBowLoadPatchLength, averageIcePressure, assignedHullArea etc.\n\nWe must not assume applicability beyond what is in source. We need to create shapes that enforce:\n\n- For other ice-strengthened areas (non-bow), loadPatchAspectRatio AR = 3.6 (fixed). So shape should enforce that the quantity value for loadPatchAspectRatio associated with a hullAreaAssignment for otherIceStrengthenedArea (or maybe nonBow) has numeric value 3.6 unitless.\n\n- Also for other ice-strengthened areas, nonBowLoadPatchHeight and nonBowLoadPatchLength are calculated with AR = 3.6 via relation bNonBow = wNonBow / AR? Wait from text: In other ice-strengthened areas, the ice load parameters (Pavg, bNonBow and wNonBow) are determined independently of hull shape and based on a fixed load patch aspect ratio, AR = 3.6. So we need to enforce that AR is 3.6. Not necessarily enforce relationship between b and w.\n\n- For bow forms, design ice forces applicable when buttockAngle gamma is >0 and <80 deg, and normalFrameAngle beta' >10 deg. So shape should enforce that buttockAngle numeric value >0 and <80, and normalFrameAngle numeric value >10. And perhaps bowFormApplicability boolean true when these are satisfied? The property bowFormApplicability is defined as boolean. Could represent applicability boolean; shape could enforce that if bowFormApplicability true, then the angles satisfy constraints? But the requirement says design ice forces calculated according to I2.3.2.1 (iii) are applicable for bow forms where buttock angle gamma ... So we can create a shape that has a targetClass ship (owner class). Within shape, we have constraints:\n\n- sh:property for bowFormApplicability: expects xs:boolean? but we need to enforce that if present true, then buttockAngle between (0,80) and normalFrameAngle >10.\n\nIn SHACL we can use sh:or, sh:and, sh:if, sh:then? Actually SHACL 1.0 supports sh:property with sh:qualifiedValueShape etc. But we can use sh:property with sh:path and sh:lessThan, etc? For numeric comparisons, we can use sh:lessThan, sh:lessThanOrEquals, sh:greaterThan, but SHACL core doesn't have >, < for literals directly, but use sh:lessThan with other property path. For a literal we can use sh:minCount and constraint datatype and sh:in? There is also sh:pattern for strings. For numeric range we can use sh:minInclusive, sh:maxInclusive via sh:property->sh:qualifiedValueShape? Actually there is sh:datatype, sh:minCount, sh:maxCount. For numeric restrictions, we use sh:minInclusive and sh:maxInclusive on the value shape.\n\nSo we need to define a shape for ship with property path buttockAngle (object property to QuantityValue). Then we need a shape that the QuantityValue has numericValue  (qudt:numericValue) with constraints. So we need nested shapes: a property shape where sh:path <buttockAngle> and sh:node <ButtockAngleValueShape>. That shape will have path qudt:numericValue with datatype xsd:decimal, and sh:minExclusive 0, sh:maxExclusive 80. Also unit should be deg: enforce qudt:unit = deg.\n\nSimilarly for normalFrameAngle: numeric >10 (no upper bound given). So sh:minExclusive 10. Also unit deg.\n\nFor loadPatchAspectRatio: for non-bow area, numeric = 3.6 exactly. So sh:property path loadPatchAspectRatio, node shape with numericValue equals 3.6 and unit UNITLESS.\n\nBut need to target only otherIceStrengthenedArea hullAreaAssignment? How to link? We have assignedHullArea linking hullAreaAssignment to hullAreaValue. For non-bow area, the assignedHullArea should be otherIceStrengthenedArea. So we can use shape that targets hullAreaAssignment where assignedHullArea = otherIceStrengthenedArea. So shape targetClass hullAreaAssignment and then property assignedHullArea with value otherIceStrengthenedArea? Actually assignedHullArea is an object property linking hullAreaAssignment to hullAreaValue; we can enforce that hullAreaAssignment has assignedHullArea exactly otherIceStrengthenedArea. In SHACL we can do sh:property with sh:path assignedHullArea and sh:hasValue otherIceStrengthenedArea.\n\nThen for such hullAreaAssignment, enforce loadPatchAspectRatio = 3.6.\n\nAlternatively may just enforce at ship level: ship hasHullAreaAssignment some hullAreaAssignment that has assignedHullArea otherIceStrengthenedArea. Complexity.\n\nGiven constraints, we will produce separate shapes:\n\n- Shape ex:ShipBowFormApplicabilityShape targeting ship class. Contains:\n\n   - sh:property bowFormApplicability datatype boolean. (maybe required? not needed.)\n\n   - sh:property buttockAngle with node shape ButtockAngleValueShape.\n\n   - sh:property normalFrameAngle with node shape NormalFrameAngleValueShape.\n\n   - Also add sh:property that ensures both angle constraints satisfied if bowFormApplicability true? Could implement with sh:if (sh:if not core). But easier: just enforce angle constraints unconditionally for all ships. That may be stricter than requirement (require those angles for applicability). The requirement says \"Design ice forces... are applicable for bow forms where conditions...\". i.e., when conditions are met, the forces apply; not that we must enforce the angles. The shape could represent that the condition is the applicability, not enforcement. Might create a shape that checks the angles and if not satisfied, then bowFormApplicability must be false? Not required. We'll simply encode the condition as a shape that checks if buttockAngle and normalFrameAngle meet those constraints, and then expects bowFormApplicability true (i.e., they are applicable). We can use sh:property with sh:path bowFormApplicability and sh:hasValue true? and sh:if? Not trivial.\n\nSimplify: Provide two shapes: one for angles constraints (numeric ranges) and one for loadPatchAspectRatio equality for non-bow area.\n\nWe'll also need to use quantityEncoding numeric and unit predicates.\n\nDefine prefixes: ex, sh, rdf, rdfs, xsd, qudt, nltl.\n\nImplement shapes accordingly.\n\nRemember to use exact IRIs for properties.\n\nDefine shape nodes as ex:ShipShape etc.\n\nUse sh:targetClass <https://w3id.org/nltl/vocab#ship>.\n\nDefine ex:ButtockAngleValueShape a sh:NodeShape with sh:targetClass qudt:QuantityValue? Actually it's a shape applied to the quantity value node.\n\nWithin buttockAngle property shape: sh:path <https://w3id.org/nltl/vocab#buttockAngle>, sh:node ex:ButtockAngleValueShape.\n\nDefine ex:ButtockAngleValueShape sh:property sh:path <http://qudt.org/schema/qudt/numericValue>, sh:datatype xsd:decimal, sh:minExclusive 0, sh:maxExclusive 80.\n\nAlso sh:property for unit: sh:path <http://qudt.org/schema/qudt/unit>, sh:hasValue <http://qudt.org/vocab/unit/DEG>.\n\nSimilarly for normalFrameAngle but only minExclusive 10.\n\nFor loadPatchAspectRatio, shape target hullAreaAssignment. Use sh:targetClass hullAreaAssignment.\n\nAdd property assignedHullArea with sh:hasValue otherIceStrengthenedArea.\n\nAdd property loadPatchAspectRatio to value shape ARValueShape where numeric = 3.6, unit UNITLESS.\n\nNumeric equality: use sh:hasValue? For numeric literal, we can set sh:property numericValue with sh:hasValue \"3.6\"^^xsd:decimal. Use sh:minInclusive = sh:maxInclusive = 3.6.\n\nDefine ex:ARValueShape root: shape with properties:\n\n- numericValue property path numericValue, sh:datatype xsd:decimal, sh:minInclusive 3.6, sh:maxInclusive 3.6.\n\n- unit property sh:path unit, sh:hasValue <http://qudt.org/vocab/unit/UNITLESS>.\n\nAdd shape for nonBowLoadPatchHeight & Length? Not required but maybe also enforce units? May leave.\n\nOnly encode what is direct requirement.\n\nAlso include bowFormApplicability shape to enforce that if buttockAngle and normalFrameAngle satisfy constraints then bowFormApplicability must be true? Could be expressed using SHACL SPARQL constraint, but complexity. We'll skip.\n\nThus produce SHACL Turtle with shapes.\n\nMake sure to include prefixes.\n\nReturn <BEGIN_SHACL> line then Turtle then <END_SHACL>.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_b0a91a132f8110a4",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix unit: <http://qudt.org/vocab/unit/> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix ex: <https://example.org/shapes#> .\n\n# -------------------------------------------------\n# Shape validating bow‑form related angle constraints\n# -------------------------------------------------\nex:ShipBowFormShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:property [\n        sh:path nltl:buttockAngle ;\n        sh:node ex:ButtockAngleValueShape ;\n    ] ;\n    sh:property [\n        sh:path nltl:normalFrameAngle ;\n        sh:node ex:NormalFrameAngleValueShape ;\n    ] .\n\nex:ButtockAngleValueShape\n    a sh:NodeShape ;\n    sh:property [\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minExclusive 0 ;\n        sh:maxExclusive 80 ;\n    ] ;\n    sh:property [\n        sh:path qudt:unit ;\n        sh:hasValue unit:DEG ;\n    ] .\n\nex:NormalFrameAngleValueShape\n    a sh:NodeShape ;\n    sh:property [\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minExclusive 10 ;\n    ] ;\n    sh:property [\n        sh:path qudt:unit ;\n        sh:hasValue unit:DEG ;\n    ] .\n\n# -------------------------------------------------\n# Shape validating the fixed aspect‑ratio in non‑bow\n# ice‑strengthened areas (AR = 3.6, unitless)\n# -------------------------------------------------\nex:NonBowAreaARShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:hullAreaAssignment ;\n    # the assignment must refer to the “other ice‑strengthened area”\n    sh:property [\n        sh:path nltl:assignedHullArea ;\n        sh:hasValue nltl:otherIceStrengthenedArea ;\n    ] ;\n    # the AR value linked to this assignment must be 3.6 (unitless)\n    sh:property [\n        sh:path nltl:loadPatchAspectRatio ;\n        sh:node ex:AspectRatioValueShape ;\n    ] .\n\nex:AspectRatioValueShape\n    a sh:NodeShape ;\n    sh:property [\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minInclusive 3.6 ;\n        sh:maxInclusive 3.6 ;\n    ] ;\n    sh:property [\n        sh:path qudt:unit ;\n        sh:hasValue unit:UNITLESS ;\n    ] .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 35694,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 35024,
+        "input_tokens_per_turn": [
+          35694
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 2591,
+      "output_tokens_details": {
+        "reasoning_tokens": 1908,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          2591
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 38285
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 15.472210500010988,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 35620,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 52644,
+    "input_plus_output_lower_bound": 51620,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 124868,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 35694,
+    "actual_input_minus_content_tokens": 74
+  }
+}

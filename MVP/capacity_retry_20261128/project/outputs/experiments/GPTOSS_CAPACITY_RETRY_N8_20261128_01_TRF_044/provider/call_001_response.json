@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n\n# -----------------------------------------------------------------\n# Shape targeting all transverse frames (the admitted synthetic population)\n# -----------------------------------------------------------------\n:nltlTransverseFrameShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:transverseFrame ;\n    \n    # -------------------------------------------------------------\n    # Section modulus (Z) must satisfy formula (4.7)\n    # Z = p·s·h·l / (m_t·σ_y) · 10⁶   where\n    #   m_t = 7·m₀ / (7 – 5·h / l)     (m₀ from Table 4‑7)\n    #   p  = ice pressure (MPa)\n    #   s  = frame spacing (m)\n    #   h  = design ice‑load height (m)\n    #   l  = effective frame span (m)\n    #   σ_y = yield strength (MPa)\n    # -------------------------------------------------------------\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Section modulus (nltl:sectionModulus) does not match the calculated value from clause 4.4.2.1 (formula 4.7).\" ;\n        sh:select \"\"\"\n            PREFIX sh: <http://www.w3.org/ns/shacl#>\n            PREFIX qudt: <http://qudt.org/schema/qudt#>\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n\n            SELECT $this ( ?calcZ AS ?expectedSectionModulus )\n            WHERE {\n                # ice pressure -------------------------------------------------\n                $this nltl:icePressure ?pQ .\n                ?pQ qudt:numericValue ?p .\n                ?pQ qudt:unit qudt:MPa .\n\n                # frame spacing ------------------------------------------------\n                $this nltl:spacing ?sQ .\n                ?sQ qudt:numericValue ?s .\n                ?sQ qudt:unit qudt:M .\n\n                # design ice‑load height ----------------------------------------\n                $this nltl:designIceLoadHeight ?hQ .\n                ?hQ qudt:numericValue ?h .\n                ?hQ qudt:unit qudt:M .\n\n                # effective frame span -----------------------------------------\n                $this nltl:effectiveFrameSpan ?lQ .\n                ?lQ qudt:numericValue ?l .\n                ?lQ qudt:unit qudt:M .\n\n                # frame‑boundary‑condition factor m₀ ---------------------------\n                $this nltl:frameBoundaryConditionFactorM0 ?m0Q .\n                ?m0Q qudt:numericValue ?m0 .\n                ?m0Q qudt:unit qudt:UNITLESS .\n\n                # yield strength ------------------------------------------------\n                $this nltl:yieldStrength ?ysQ .\n                ?ysQ qudt:numericValue ?sigmaY .\n                ?ysQ qudt:unit qudt:MPa .\n\n                # derived moment factor m_t ------------------------------------\n                BIND( (7.0 * ?m0) / (7.0 - 5.0 * ?h / ?l) AS ?mt )\n\n                # calculated Z (numeric value, unit = cm³) --------------------\n                BIND( (?p * ?s * ?h * ?l) / ( ?mt * ?sigmaY ) * 1000000.0 AS ?calcZ )\n\n                # optional existing Z value ------------------------------------\n                OPTIONAL { $this nltl:sectionModulus ?zQ .\n                           ?zQ qudt:numericValue ?z .\n                         }\n\n                # deviation tolerance (tiny, to avoid floating‑point artefacts) --\n                FILTER ( !BOUND(?z) || ABS(?z - ?calcZ) > 0.0001 )\n            }\n        \"\"\" ;\n    ] ;\n    \n    # -------------------------------------------------------------\n    # Required shear area (A) must satisfy formula (4.8)\n    # A = √3·f₃·p·h·s / (2·σ_y) · 10⁴   with f₃ = 1.2\n    # -------------------------------------------------------------\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Required shear area (nltl:requiredShearArea) does not match the calculated value from clause 4.4.2.1 (formula 4.8).\" ;\n        sh:select \"\"\"\n            PREFIX sh: <http://www.w3.org/ns/shacl#>\n            PREFIX qudt: <http://qudt.org/schema/qudt#>\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n\n            SELECT $this ( ?calcA AS ?expectedShearArea )\n            WHERE {\n                # ice pressure -------------------------------------------------\n                $this nltl:icePressure ?pQ .\n                ?pQ qudt:numericValue ?p .\n                ?pQ qudt:unit qudt:MPa .\n\n                # frame spacing ------------------------------------------------\n                $this nltl:spacing ?sQ .\n                ?sQ qudt:numericValue ?s .\n                ?sQ qudt:unit qudt:M .\n\n                # design ice‑load height ----------------------------------------\n                $this nltl:designIceLoadHeight ?hQ .\n                ?hQ qudt:numericValue ?h .\n                ?hQ qudt:unit qudt:M .\n\n                # yield strength ------------------------------------------------\n                $this nltl:yieldStrength ?ysQ .\n                ?ysQ qudt:numericValue ?sigmaY .\n                ?ysQ qudt:unit qudt:MPa .\n\n                # factor f₃ (unitless, constant 1.2) -------------------------\n                BIND( 1.2 AS ?f3 )\n\n                # calculated A (numeric value, unit = cm²) --------------------\n                BIND( sqrt(3.0) * ?f3 * ?p * ?h * ?s / ( 2.0 * ?sigmaY ) * 10000.0 AS ?calcA )\n\n                # optional existing A value ------------------------------------\n                OPTIONAL { $this nltl:requiredShearArea ?aQ .\n                           ?aQ qudt:numericValue ?a .\n                         }\n\n                FILTER ( !BOUND(?a) || ABS(?a - ?calcA) > 0.0001 )\n            }\n        \"\"\" ;\n    ] ;\n    \n    # -------------------------------------------------------------\n    # Minimal presence constraints – the values used in the calculations\n    # must be present for each transverse frame in the admitted population.\n    # -------------------------------------------------------------\n    sh:property [\n        sh:path nltl:icePressure ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] ;\n    sh:property [\n        sh:path nltl:spacing ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] ;\n    sh:property [\n        sh:path nltl:designIceLoadHeight ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] ;\n    sh:property [\n        sh:path nltl:effectiveFrameSpan ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] ;\n    sh:property [\n        sh:path nltl:frameBoundaryConditionFactorM0 ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] ;\n    sh:property [\n        sh:path nltl:yieldStrength ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 39884,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 39216,
+      "input_tokens_per_turn": [
+        39884
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 3082,
+    "output_tokens_details": {
+      "reasoning_tokens": 1345,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        3082
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 42966
+  },
+  "provider_response": {
+    "id": "resp_92d36b7d32b8a0a0",
+    "created_at": 1795868116,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_96c5019dc020e08a",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to produce SHACL shapes representing constraints from the requirement TRF-044 clause 4.4.2.1 (Section modulus and shear area of frames). Use the ontology terms provided. Use quantityEncoding predicates for numeric values and units.\n\nWe must not invent missing owners etc. The owner class is transverseFrame. So shapes target transverseFrame. We need shapes for properties: sectionModulus, requiredShearArea, effectiveFrameSpan? effectiveFrameSpan is span? In clause, the formula uses s (frame spacing), h (load area height), l (span), m_t etc. Variables:\n\n- p: ice pressure (property icePressure)\n- s: frame spacing (spacing)\n- h: designIceLoadHeight\n- l: effectiveFrameSpan (maybe effectiveFrameSpan)\n- m_t: frameMomentFactorMt? Actually m_t = 7*m0/(7-5*h/l). m0 is frameBoundaryConditionFactorM0? Yes m0 is selected from Table 4-7 based on boundary condition type. So we have m0 factor property frameBoundaryConditionFactorM0, and we have frameBoundaryConditionType (values like bulkCarrierTopWingTankFrameCondition etc). Need to compute m_t using formula; we can capture a constraint via sh:expression? Usually SHACL shapes can include sh:property with sh:path and sh:datatype etc, but to encode formula we might use sh:property sh:nodeKind sh:Literal? However typical SHACL does not have arithmetic. Could encode as sh:sparql constraints.\n\nThus we need shapes using sh:sparql to assert that for each transverseFrame, if frameBoundaryConditionFactorM0 and other values exist, then sectionModulus must equal the calculation. Similarly requiredShearArea.\n\nWe must use quantityEncoding: numeric predicate qudt:numericValue and unit predicate qudt:unit, with QuantityValue class.\n\nSo the properties like sectionModulus have range QuantityValue. So shape property should check that there is a QuantityValue with numeric value equal to formula. The formula: Z = p * s * h * l / (m_t * sigma_y) * 10^6, units cm^3. Similarly A = sqrt(3) * f3 * p * h * s / (2 * sigma_y) * 10^4, units cm^2. m_t = 7*m0/(7 - 5*h/l). f3=1.2.\n\nNeed to reference numeric values: p numeric value, unit MPa; s, h, l numeric meters; sigma_y yieldStrength numeric MPa; m0 unitless; f3 unitless.\n\nThus SPARQL expression: compute expected Z value numeric. Need to multiply by 10^6 and convert units? We'll just compute numeric as per formula.\n\nImplementation steps:\n\nDefine PREFIXes: sh, rdf, rdfs, xsd, qudt, nltl vocab.\n\nCreate a SHACL NodeShape targeting transverseFrame.\n\nAdd sh:property constraints for having required data: icePressure, spacing, designIceLoadHeight, effectiveFrameSpan, frameBoundaryConditionFactorM0, yieldStrength, sectionModulus, requiredShearArea, frameShearDistributionFactorF3 maybe needed.\n\nBut we should produce constraints for sectionModulus and requiredShearArea using sh:sparql.\n\nExample:\n\nsh:targetClass nltl:transverseFrame.\n\nsh:sparql [\n  a sh:SPARQLConstraint ;\n  sh:prefixes ... ;\n  sh:message \"Section modulus must match formula (4.7)\" ;\n  sh:select \"\"\"\n    SELECT $this ( ?calcZ AS ?expectedZ )\n    WHERE {\n      $this nltl:icePressure ?pQ .\n      ?pQ qudt:numericValue ?p .\n      ?pQ qudt:unit qudt:MPa .\n      $this nltl:spacing ?sQ .\n      ?sQ qudt:numericValue ?s .\n      $this nltl:designIceLoadHeight ?hQ .\n      ?hQ qudt:numericValue ?h .\n      $this nltl:effectiveFrameSpan ?lQ .\n      ?lQ qudt:numericValue ?l .\n      $this nltl:frameBoundaryConditionFactorM0 ?m0Q .\n      ?m0Q qudt:numericValue ?m0 .\n      $this nltl:yieldStrength ?ysQ .\n      ?ysQ qudt:numericValue ?sigmaY .\n      BIND( (7 * ?m0) / (7 - 5 * ?h / ?l) AS ?mt )\n      BIND( (?p * ?s * ?h * ?l) / (?mt * ?sigmaY) * 1000000 AS ?calcZ )\n      OPTIONAL {\n        $this nltl:sectionModulus ?zQ .\n        ?zQ qudt:numericValue ?z .\n      }\n      FILTER( NOT EXISTS { $this nltl:sectionModulus ?zQ } || abs(?z - ?calcZ) > 0.0001 )\n    }\n  \"\"\" ;\n].\n\nSimilarly for shear area:\n\nBIND( sqrt(3) * 1.2 * ?p * ?h * ?s / (2 * ?sigmaY) * 10000 AS ?calcA)\n\nNote need to get requiredShearArea quantity.\n\nInclude requiredShearArea property path.\n\nAdd shape property for requiredShearArea maybe similar.\n\nThus final Turtle graph includes prefixes and shape definitions.\n\nMake sure use correct IRIs for properties: nltl:sectionModulus; nltl:requiredShearArea; nltl:icePressure etc.\n\nAdd sh:targetClass trig referencing.\n\nAlso include shapes to ensure existence of needed values? Not required but can include.\n\nWe'll produce <BEGIN_SHACL> line, then Turtle, then <END_SHACL>.\n\nLet's craft Turtle.\n\nPrefixes: @prefix sh: <http://www.w3.org/ns/shacl#> . etc.\n\nDefine shape: :TransverseFrameShape a sh:NodeShape; sh:targetClass nltl:transverseFrame; sh:sparql [ ... ; ] .\n\nWe'll include two constraints: sectionModulusCheck, shearAreaCheck.\n\nMake sure to use correct numeric predicate and unit predicate in prefixes: qudt:numericValue, qudt:unit.\n\nDefine maybe numeric value extraction.\n\nWe'll also ensure unit comparison maybe not needed.\n\nImplement as described.\n\nNow produce final answer.",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_a7ff80f6ae49d0b1",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n\n# -----------------------------------------------------------------\n# Shape targeting all transverse frames (the admitted synthetic population)\n# -----------------------------------------------------------------\n:nltlTransverseFrameShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:transverseFrame ;\n    \n    # -------------------------------------------------------------\n    # Section modulus (Z) must satisfy formula (4.7)\n    # Z = p·s·h·l / (m_t·σ_y) · 10⁶   where\n    #   m_t = 7·m₀ / (7 – 5·h / l)     (m₀ from Table 4‑7)\n    #   p  = ice pressure (MPa)\n    #   s  = frame spacing (m)\n    #   h  = design ice‑load height (m)\n    #   l  = effective frame span (m)\n    #   σ_y = yield strength (MPa)\n    # -------------------------------------------------------------\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Section modulus (nltl:sectionModulus) does not match the calculated value from clause 4.4.2.1 (formula 4.7).\" ;\n        sh:select \"\"\"\n            PREFIX sh: <http://www.w3.org/ns/shacl#>\n            PREFIX qudt: <http://qudt.org/schema/qudt#>\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n\n            SELECT $this ( ?calcZ AS ?expectedSectionModulus )\n            WHERE {\n                # ice pressure -------------------------------------------------\n                $this nltl:icePressure ?pQ .\n                ?pQ qudt:numericValue ?p .\n                ?pQ qudt:unit qudt:MPa .\n\n                # frame spacing ------------------------------------------------\n                $this nltl:spacing ?sQ .\n                ?sQ qudt:numericValue ?s .\n                ?sQ qudt:unit qudt:M .\n\n                # design ice‑load height ----------------------------------------\n                $this nltl:designIceLoadHeight ?hQ .\n                ?hQ qudt:numericValue ?h .\n                ?hQ qudt:unit qudt:M .\n\n                # effective frame span -----------------------------------------\n                $this nltl:effectiveFrameSpan ?lQ .\n                ?lQ qudt:numericValue ?l .\n                ?lQ qudt:unit qudt:M .\n\n                # frame‑boundary‑condition factor m₀ ---------------------------\n                $this nltl:frameBoundaryConditionFactorM0 ?m0Q .\n                ?m0Q qudt:numericValue ?m0 .\n                ?m0Q qudt:unit qudt:UNITLESS .\n\n                # yield strength ------------------------------------------------\n                $this nltl:yieldStrength ?ysQ .\n                ?ysQ qudt:numericValue ?sigmaY .\n                ?ysQ qudt:unit qudt:MPa .\n\n                # derived moment factor m_t ------------------------------------\n                BIND( (7.0 * ?m0) / (7.0 - 5.0 * ?h / ?l) AS ?mt )\n\n                # calculated Z (numeric value, unit = cm³) --------------------\n                BIND( (?p * ?s * ?h * ?l) / ( ?mt * ?sigmaY ) * 1000000.0 AS ?calcZ )\n\n                # optional existing Z value ------------------------------------\n                OPTIONAL { $this nltl:sectionModulus ?zQ .\n                           ?zQ qudt:numericValue ?z .\n                         }\n\n                # deviation tolerance (tiny, to avoid floating‑point artefacts) --\n                FILTER ( !BOUND(?z) || ABS(?z - ?calcZ) > 0.0001 )\n            }\n        \"\"\" ;\n    ] ;\n    \n    # -------------------------------------------------------------\n    # Required shear area (A) must satisfy formula (4.8)\n    # A = √3·f₃·p·h·s / (2·σ_y) · 10⁴   with f₃ = 1.2\n    # -------------------------------------------------------------\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Required shear area (nltl:requiredShearArea) does not match the calculated value from clause 4.4.2.1 (formula 4.8).\" ;\n        sh:select \"\"\"\n            PREFIX sh: <http://www.w3.org/ns/shacl#>\n            PREFIX qudt: <http://qudt.org/schema/qudt#>\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n\n            SELECT $this ( ?calcA AS ?expectedShearArea )\n            WHERE {\n                # ice pressure -------------------------------------------------\n                $this nltl:icePressure ?pQ .\n                ?pQ qudt:numericValue ?p .\n                ?pQ qudt:unit qudt:MPa .\n\n                # frame spacing ------------------------------------------------\n                $this nltl:spacing ?sQ .\n                ?sQ qudt:numericValue ?s .\n                ?sQ qudt:unit qudt:M .\n\n                # design ice‑load height ----------------------------------------\n                $this nltl:designIceLoadHeight ?hQ .\n                ?hQ qudt:numericValue ?h .\n                ?hQ qudt:unit qudt:M .\n\n                # yield strength ------------------------------------------------\n                $this nltl:yieldStrength ?ysQ .\n                ?ysQ qudt:numericValue ?sigmaY .\n                ?ysQ qudt:unit qudt:MPa .\n\n                # factor f₃ (unitless, constant 1.2) -------------------------\n                BIND( 1.2 AS ?f3 )\n\n                # calculated A (numeric value, unit = cm²) --------------------\n                BIND( sqrt(3.0) * ?f3 * ?p * ?h * ?s / ( 2.0 * ?sigmaY ) * 10000.0 AS ?calcA )\n\n                # optional existing A value ------------------------------------\n                OPTIONAL { $this nltl:requiredShearArea ?aQ .\n                           ?aQ qudt:numericValue ?a .\n                         }\n\n                FILTER ( !BOUND(?a) || ABS(?a - ?calcA) > 0.0001 )\n            }\n        \"\"\" ;\n    ] ;\n    \n    # -------------------------------------------------------------\n    # Minimal presence constraints – the values used in the calculations\n    # must be present for each transverse frame in the admitted population.\n    # -------------------------------------------------------------\n    sh:property [\n        sh:path nltl:icePressure ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] ;\n    sh:property [\n        sh:path nltl:spacing ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] ;\n    sh:property [\n        sh:path nltl:designIceLoadHeight ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] ;\n    sh:property [\n        sh:path nltl:effectiveFrameSpan ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] ;\n    sh:property [\n        sh:path nltl:frameBoundaryConditionFactorM0 ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] ;\n    sh:property [\n        sh:path nltl:yieldStrength ;\n        sh:minCount 1 ;\n        sh:nodeKind sh:IRI .\n    ] .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 39884,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 39216,
+        "input_tokens_per_turn": [
+          39884
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 3082,
+      "output_tokens_details": {
+        "reasoning_tokens": 1345,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          3082
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 42966
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 18.47430549998535,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 39810,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 56834,
+    "input_plus_output_lower_bound": 55810,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 144441,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 39884,
+    "actual_input_minus_content_tokens": 74
+  }
+}

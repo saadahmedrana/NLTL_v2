@@ -1,0 +1,114 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+@prefix vocab: <https://w3id.org/nltl/vocab#> .
+
+# Shape for QuantityValue used by designVerticalIceShearForce (unit kN)
+vocab:DesignVerticalIceShearForceValueShape a sh:NodeShape ;
+    sh:targetObjectsOf vocab:designVerticalIceShearForce ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+        sh:minCount 1 ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:hasValue unit:KiloN ;
+        sh:minCount 1 ;
+    ] .
+
+# Shape for QuantityValue used by longitudinalDistributionFactor (unitless)
+vocab:LongitudinalDistributionFactorValueShape a sh:NodeShape ;
+    sh:targetObjectsOf vocab:longitudinalDistributionFactor ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+        sh:minCount 1 ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:hasValue unit:UNITLESS ;
+        sh:minCount 1 ;
+    ] .
+
+# Shape for QuantityValue used by hullGirderLongitudinalPositionFromAft (unit m)
+vocab:HullGirderLongitudinalPositionValueShape a sh:NodeShape ;
+    sh:targetObjectsOf vocab:hullGirderLongitudinalPositionFromAft ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+        sh:minCount 1 ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:hasValue unit:M ;
+        sh:minCount 1 ;
+    ] .
+
+# Main shape for each calculation case that represents a hull‑girder shear calculation
+vocab:HullGirderShearCalculationCaseShape a sh:NodeShape ;
+    sh:targetClass vocab:calculationCase ;
+    sh:property [
+        sh:path vocab:designVerticalIceShearForce ;
+        sh:class <http://qudt.org/schema/qudt/QuantityValue> ;
+        sh:minCount 1 ;
+    ] ;
+    sh:property [
+        sh:path vocab:longitudinalDistributionFactor ;
+        sh:class <http://qudt.org/schema/qudt/QuantityValue> ;
+        sh:minCount 1 ;
+    ] ;
+    sh:property [
+        sh:path vocab:hullGirderPosition ;
+        sh:datatype xsd:string ;
+        sh:minCount 1 ;
+    ] ;
+    sh:property [
+        sh:path vocab:hullGirderLongitudinalPositionFromAft ;
+        sh:class <http://qudt.org/schema/qudt/QuantityValue> ;
+        sh:minCount 1 ;
+    ] ;
+    sh:property [
+        sh:path vocab:shearForceDirection ;
+        sh:class vocab:shearForceDirectionValue ;
+        sh:in ( vocab:positiveShearForce ) ;   # only positive shear direction defined in the current ontology
+        sh:minCount 1 ;
+    ] ;
+    # SPARQL constraint enforcing the piece‑wise definition of Cf (longitudinalDistributionFactor)
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes (
+            [ sh:prefix "vocab" ; sh:namespace "https://w3id.org/nltl/vocab#" ]
+            [ sh:prefix "qudt"  ; sh:namespace "http://qudt.org/schema/qudt/" ]
+            [ sh:prefix "unit"  ; sh:namespace "http://qudt.org/vocab/unit/" ]
+            [ sh:prefix "xsd"   ; sh:namespace "http://www.w3.org/2001/XMLSchema#" ]
+        ) ;
+        sh:select """
+            SELECT $this (CONCAT("Invalid longitudinal distribution factor (Cf) value ", STR(?cf), " at position ", STR(?pos), " LUI=", STR(?lui)) AS ?message)
+            WHERE {
+                $this vocab:longitudinalDistributionFactor ?cfNode .
+                ?cfNode qudt:numericValue ?cf .
+                $this vocab:hullGirderLongitudinalPositionFromAft ?posNode .
+                ?posNode qudt:numericValue ?pos .
+                ?ship vocab:hasCalculationCase $this .
+                ?ship vocab:upperIceWaterlineLengthLUI ?luiNode .
+                ?luiNode qudt:numericValue ?lui .
+
+                BIND(0.6 * ?lui AS ?thr06) .
+                BIND(0.9 * ?lui AS ?thr09) .
+
+                # Allowed regions:
+                # 0  – 0.6 LUI   => Cf = 0.0
+                # 0.9 LUI – LUI  => Cf = 1.0
+                # 0.6 LUI – 0.9 LUI => Cf linearly interpolated (0.0 < Cf < 1.0)
+                FILTER NOT (
+                    ( ?pos >= 0 && ?pos <= ?thr06 && ?cf = 0.0 ) ||
+                    ( ?pos >= ?thr09 && ?pos <= ?lui && ?cf = 1.0 ) ||
+                    ( ?pos > ?thr06 && ?pos < ?thr09 && ?cf > 0.0 && ?cf < 1.0 )
+                )
+            }
+        """ ;
+    ] .

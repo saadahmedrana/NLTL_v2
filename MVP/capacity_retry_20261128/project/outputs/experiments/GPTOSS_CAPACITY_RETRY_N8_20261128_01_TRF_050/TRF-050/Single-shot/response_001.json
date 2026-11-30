@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n# Shape enforcing the requirements of TRF‑050 §4.4.4.2 on frame attachment records\nvocab:FrameAttachmentRecordShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:frameAttachmentRecord ;\n    \n    # The weld type must be the double continuous weld\n    sh:property [\n        sh:path vocab:frameShellWeldType ;\n        sh:hasValue vocab:doubleContinuousWeld ;\n        sh:message \"The frames shall be attached to the shell by a double continuous weld (TRF‑050 §4.4.4.2).\" ;\n    ] ;\n    \n    # Scalloping rule: no scalloping, except when the frame crosses a shell‑plate butt\n    sh:or (\n        # Normal case – scalloping must be false\n        [\n            sh:property [\n                sh:path vocab:scallopingPresent ;\n                sh:hasValue \"false\"^^xsd:boolean ;\n                sh:message \"No scalloping is allowed (TRF‑050 §4.4.4.2).\" ;\n            ]\n        ]\n        # Exception – scalloping may be true only if shell‑plate‑butt crossing is true\n        [\n            sh:and (\n                [\n                    sh:property [\n                        sh:path vocab:scallopingPresent ;\n                        sh:hasValue \"true\"^^xsd:boolean ;\n                        sh:message \"Scalloping is present; allowed only when crossing shell plate butts (TRF‑050 §4.4.4.2).\" ;\n                    ]\n                ]\n                [\n                    sh:property [\n                        sh:path vocab:shellPlateButtCrossing ;\n                        sh:hasValue \"true\"^^xsd:boolean ;\n                        sh:message \"Scalloping is permitted because the frame crosses a shell‑plate butt (TRF‑050 §4.4.4.2).\" ;\n                    ]\n                ]\n            )\n        ]\n    ) .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 25920,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 25248,
+      "input_tokens_per_turn": [
+        25920
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 1604,
+    "output_tokens_details": {
+      "reasoning_tokens": 1109,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        1604
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 27524
+  },
+  "provider_response": {
+    "id": "resp_9ccfaddd8462b726",
+    "created_at": 1795868968,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_b7c26d91d0edcd92",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to produce a SHACL graph that captures the constraints from requirement TRF-050 clause 4.4.4.2. The ontology terms are provided, with properties. We need to target frameAttachmentRecord class as per contract target_owner.\n\nWe must not invent owners, but we have owners mapping: frameAttachmentRecord is owned by frameAttachment (owner: frameAttachmentRecord? Actually owners mapping says: frameAttachment owned by frame, frameShellWeldType owned by frameAttachmentRecord, scallopingPresent owned by frameAttachmentRecord, shellPlateButtCrossing owned by frameAttachmentRecord.\n\nThus in SHACL, we define node shape for target class frameAttachmentRecord with constraints:\n\n- frameShellWeldType property must have value doubleContinuousWeld (named individual). So use sh:property with sh:path to the property, and sh:hasValue doubleContinuousWeld.\n\n- scallopingPresent must be false (no scalloping allowed), except when shellPlateButtCrossing is true (exception). The text: \"No scalloping is allowed (except when crossing shell plate butts).\" So constraint: if scallopingPresent is true, then shellPlateButtCrossing must be true. Could encode as sh:property with sh:path scallopingPresent, sh:in (true?) but we need to enforce that scallopingPresent must be false unless exception. In SHACL, we can use sh:or: either scallopingPresent false, or (scallopingPresent true AND shellPlateButtCrossing true). Or use sh:ifThen? we can use sh:property with sh:or.\n\nImplement as two property constraints:\n\n1) For scallopingPresent, sh:maxCount 1 (maybe). Use sh:or list of shapes:\n\n- shape A: (sh:property path scallopingPresent sh:hasValue false)\n\n- shape B: (sh:property path scallopingPresent sh:hasValue true ; sh:property path shellPlateButtCrossing sh:hasValue true)\n\nBut SHACL property shapes cannot be nested. Use sh:or at node level: a node shape with sh:or two node shapes: first with property scallopingPresent = false, second with both restrictions.\n\nSimplify: Use sh:property for scallopingPresent with sh:qualifiedValueShape? Not needed.\n\nWe will define:\n\n_:NoScallopingShape a sh:NodeShape ;\n    sh:targetClass vocab:frameAttachmentRecord ;\n    sh:or (\n        [\n            sh:property [\n                sh:path vocab:scallopingPresent ;\n                sh:hasValue false^^xsd:boolean ;\n            ]\n        ]\n        [\n            sh:and (\n                [ sh:property [ sh:path vocab:scalloppingPresent ; sh:hasValue true^^xsd:boolean ] ]\n                [ sh:property [ sh:path vocab:shellPlateButtCrossing ; sh:hasValue true^^xsd:boolean ] ]\n            )\n        ]\n    ) .\n\nBut maybe easier: In main shape, add sh:property for scallopingPresent with sh:in (false) plus a sh:xpath? But need exception.\n\nWe'll define main shape with sh:property for frameShellWeldType = doubleContinuousWeld (must be exactly that). And then a sh:xone? Actually use sh:or.\n\nWe'll give node shape named :FrameAttachmentRecordShape.\n\nTarget: sh:targetClass vocab:frameAttachmentRecord.\n\nAdd sh:property for frameShellWeldType: sh:hasValue doubleContinuousWeld.\n\nAdd sh:or with two inner shapes as described.\n\nWe need to include prefixes: @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix xsd: . @prefix vocab: <https://w3id.org/nltl/vocab#> . Also maybe rdf, rdfs.\n\nWe must include exact IRIs as provided.\n\nNo quantity encoding needed.\n\nProvide <BEGIN_SHACL> line then Turtle.\n\nEnsure we don't invent missing owners. The shape is for frameAttachmentRecord which is the target_owner.\n\nWe should also include comment with source reference.\n\nMake sure to use proper xsd:boolean literal: \"false\"^^xsd:boolean.\n\nWill include sh:property for scallopingPresent may be optional but we enforce via shape.\n\nImplementation:\n\n:FrameAttachmentRecordShape a sh:NodeShape ;\n  sh:targetClass vocab:frameAttachmentRecord ;\n  sh:property [\n    sh:path vocab:frameShellWeldType ;\n    sh:hasValue vocab:doubleContinuousWeld ;\n    sh:message \"Frame must be attached by a double continuous weld.\" ;\n  ] ;\n  sh:or (\n    [\n      sh:property [\n        sh:path vocab:scallopingPresent ;\n        sh:hasValue \"false\"^^xsd:boolean ;\n        sh:message \"No scalloping allowed.\" ;\n      ]\n    ]\n    [\n      sh:and (\n        [\n          sh:property [\n            sh:path vocab:scallopingPresent ;\n            sh:hasValue \"true\"^^xsd:boolean ;\n          ]\n        ]\n        [\n          sh:property [\n            sh:path vocab:shellPlateButtCrossing ;\n            sh:hasValue \"true\"^^xsd:boolean ;\n            sh:message \"Scalloping allowed only when crossing shell plate butts.\" ;\n          ]\n        ]\n      )\n    ]\n  ) .\n\nAssure RDF prefixes.\n\nReturn with BEGIN and END lines.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_987dbb8adf2a96d4",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n# Shape enforcing the requirements of TRF‑050 §4.4.4.2 on frame attachment records\nvocab:FrameAttachmentRecordShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:frameAttachmentRecord ;\n    \n    # The weld type must be the double continuous weld\n    sh:property [\n        sh:path vocab:frameShellWeldType ;\n        sh:hasValue vocab:doubleContinuousWeld ;\n        sh:message \"The frames shall be attached to the shell by a double continuous weld (TRF‑050 §4.4.4.2).\" ;\n    ] ;\n    \n    # Scalloping rule: no scalloping, except when the frame crosses a shell‑plate butt\n    sh:or (\n        # Normal case – scalloping must be false\n        [\n            sh:property [\n                sh:path vocab:scallopingPresent ;\n                sh:hasValue \"false\"^^xsd:boolean ;\n                sh:message \"No scalloping is allowed (TRF‑050 §4.4.4.2).\" ;\n            ]\n        ]\n        # Exception – scalloping may be true only if shell‑plate‑butt crossing is true\n        [\n            sh:and (\n                [\n                    sh:property [\n                        sh:path vocab:scallopingPresent ;\n                        sh:hasValue \"true\"^^xsd:boolean ;\n                        sh:message \"Scalloping is present; allowed only when crossing shell plate butts (TRF‑050 §4.4.4.2).\" ;\n                    ]\n                ]\n                [\n                    sh:property [\n                        sh:path vocab:shellPlateButtCrossing ;\n                        sh:hasValue \"true\"^^xsd:boolean ;\n                        sh:message \"Scalloping is permitted because the frame crosses a shell‑plate butt (TRF‑050 §4.4.4.2).\" ;\n                    ]\n                ]\n            )\n        ]\n    ) .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 25920,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 25248,
+        "input_tokens_per_turn": [
+          25920
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 1604,
+      "output_tokens_details": {
+        "reasoning_tokens": 1109,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          1604
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 27524
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 10.690494500013301,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 25846,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 42870,
+    "input_plus_output_lower_bound": 41846,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 98824,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 25920,
+    "actual_input_minus_content_tokens": 74
+  }
+}

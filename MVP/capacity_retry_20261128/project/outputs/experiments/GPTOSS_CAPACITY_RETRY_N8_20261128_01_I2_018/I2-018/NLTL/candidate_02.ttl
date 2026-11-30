@@ -1,0 +1,92 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix vocab: <https://w3id.org/nltl/vocab#> .
+
+# -----------------------------------------------------------------
+# Ship‑level shape that validates Ice Load Patch calculations
+# (I2.3.4 – average pressure definition) and Peak‑Pressure‑Factor
+# lookup cases (Table 3).  The admission population is limited to
+# instances of vocab:ship, satisfying the admission scope.
+# -----------------------------------------------------------------
+vocab:ShipIceLoadAndPeakPressureShape
+    a sh:NodeShape ;
+    sh:targetClass vocab:ship ;
+    rdfs:label "Ship – ice load patch calculations and peak‑pressure‑factor lookup (I2.3.4)" ;
+    sh:description """Implements clause I2.3.4:
+    (i)  Pavg = F / (b * w)  where
+         F   – iceForce (kN) in the associated iceLoadPatch
+         b   – loadPatchHeight (m)
+         w   – loadPatchLength (m)
+         Pavg – averageIcePressure (MPa)
+
+    (ii)  Presence of a peak‑pressure‑factor lookup case (Table 3) linked
+          to a structural‑member category with both the table factor
+          (peakPressureFactor) and the selected design factor
+          (selectedPeakPressureFactor).""" ;
+    # Declare prefixes for use inside SPARQL constraints
+    sh:declare [
+        sh:prefix "vocab" ;
+        sh:namespace "https://w3id.org/nltl/vocab#" ;
+    ] ;
+    sh:declare [
+        sh:prefix "qudt" ;
+        sh:namespace "http://qudt.org/schema/qudt/" ;
+    ] ;
+    # -----------------------------------------------------------------
+    # SPARQL constraint enforcing the average‑pressure formula for every
+    # iceLoadPatch linked to the ship.
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "For each iceLoadPatch, averageIcePressure must equal iceForce divided by (loadPatchHeight × loadPatchLength). Units must be kN, m, and MPa respectively." ;
+        sh:select """
+            SELECT $this
+            WHERE {
+                $this vocab:hasIceLoadPatch ?patch .
+                ?patch vocab:iceForce ?forceQV .
+                ?patch vocab:loadPatchHeight ?heightQV .
+                ?patch vocab:loadPatchLength ?lengthQV .
+                ?patch vocab:averageIcePressure ?avgQv .
+
+                ?forceQV qudt:numericValue ?F ;
+                         qudt:unit <http://qudt.org/vocab/unit/KiloN> .
+                ?heightQV qudt:numericValue ?b ;
+                         qudt:unit <http://qudt.org/vocab/unit/M> .
+                ?lengthQV qudt:numericValue ?w ;
+                         qudt:unit <http://qudt.org/vocab/unit/M> .
+                ?avgQv qudt:numericValue ?Pavg ;
+                       qudt:unit <http://qudt.org/vocab/unit/MegaPA> .
+
+                BIND ( ?F / ( ?b * ?w ) AS ?calcP )
+                FILTER ( ABS ( ?calcP - ?Pavg ) > 1e-6 )
+            }
+        """ ;
+    ] ;
+    # -----------------------------------------------------------------
+    # SPARQL constraint checking the presence and consistency of peak‑
+    # pressure factor lookup cases linked to the ship (Table 3).
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Each peakPressureFactorLookupCase must provide both peakPressureFactor and selectedPeakPressureFactor (dimensionless) and be linked to a structuralMemberCategory." ;
+        sh:select """
+            SELECT $this
+            WHERE {
+                $this vocab:hasPeakPressureFactorLookupCase ?case .
+                ?case vocab:peakPressureFactor ?ppfQv .
+                ?case vocab:selectedPeakPressureFactor ?sppfQv .
+                ?case vocab:localizedStructuralMemberCategory ?cat .
+
+                ?ppfQv qudt:numericValue ?ppfVal ;
+                       qudt:unit <http://qudt.org/vocab/unit/UNITLESS> .
+                ?sppfQv qudt:numericValue ?sppfVal ;
+                        qudt:unit <http://qudt.org/vocab/unit/UNITLESS> .
+
+                FILTER ( ?ppfVal = ?sppfVal )
+                FILTER EXISTS { ?cat a vocab:structuralMemberCategoryValue }
+            }
+        """ ;
+    ] .

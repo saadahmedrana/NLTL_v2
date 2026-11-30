@@ -139,7 +139,7 @@ class GeneralPipelineTests(unittest.TestCase):
  def test_exact_parser_diagnostic(self):
   c=Candidate(1,GOOD.replace('a sh:NodeShape;','a ;'),'');fs=check(c,self.s,'NOVEL-RULE');self.assertEqual(fs[0].category,'PARSE_ERROR');self.assertTrue(fs[0].diagnostic);self.assertTrue(fs[0].location);self.assertEqual(fs[0].candidate_sha256,c.sha256)
  def test_canonical_namespace_correction(self):
-  c=Candidate(1,GOOD.replace('n:bridgeWingsEnclosed','q:bridgeWingsEnclosed').replace('@prefix n:', '@prefix q:<http://qudt.org/schema/qudt/>. @prefix n:'),'');f=[f for f in check(c,self.s,'NOVEL-RULE') if f.category=='CANONICAL_IDENTIFIER_ERROR'];self.assertTrue(f);self.assertEqual(f[0].expected,str(N.bridgeWingsEnclosed))
+  c=Candidate(1,GOOD.replace('n:bridgeWingsEnclosed','q:bridgeWingsEnclosed').replace('@prefix n:', '@prefix q:<http://qudt.org/schema/qudt/>. @prefix n:'),'');f=[f for f in check(c,self.s,'NOVEL-RULE') if f.category=='CANONICAL_IDENTIFIER_ERROR'];self.assertTrue(f);self.assertNotEqual(f[0].expected,str(N.bridgeWingsEnclosed));self.assertIn('no inferred replacement',f[0].expected)
  def test_term_kind_and_datatype(self):
   c=Candidate(1,GOOD.replace('n:bridgeWingsEnclosed','n:shipCategory'),'');self.assertIn('TERM_KIND_ERROR',[f.category for f in check(c,self.s,'NOVEL-RULE')])
  def test_unit_scale_not_renaming(self):
@@ -245,7 +245,7 @@ class GeneralPipelineTests(unittest.TestCase):
  def test_cosmetic_change_does_not_create_regulatory_permission(self):
   a=Candidate(1,GOOD,'');b=Candidate(2,GOOD.replace('sh:minCount 1','sh:message "comment"; sh:minCount 1'),'');m=manifest(a,b);self.assertEqual(m['changes'],[]);self.assertNotIn('authorizations',m)
  def test_foreign_namespace_property_typo_detected(self):
-  code=GOOD.replace('n:bridgeWingsEnclosed','<https://wrong.invalid/bridgeWingsEnclosed>');fs=check(Candidate(1,code,''),self.s,'NOVEL-RULE');self.assertTrue(any(f.category=='CANONICAL_IDENTIFIER_ERROR' and f.expected==str(N.bridgeWingsEnclosed) for f in fs))
+  code=GOOD.replace('n:bridgeWingsEnclosed','<https://wrong.invalid/bridgeWingsEnclosed>');fs=check(Candidate(1,code,''),self.s,'NOVEL-RULE');self.assertTrue(any(f.category=='CANONICAL_IDENTIFIER_ERROR' and f.expected!=str(N.bridgeWingsEnclosed) for f in fs))
  def test_ontology_declared_property_kind_without_registry_row(self):
   code=GOOD.replace('n:bridgeWingsEnclosed','n:hasComponent');fs=check(Candidate(1,code,''),self.s,'NOVEL-RULE');self.assertTrue(any(f.category=='TERM_KIND_ERROR' for f in fs))
  def test_rule_execution_scope_not_silently_accepted(self):

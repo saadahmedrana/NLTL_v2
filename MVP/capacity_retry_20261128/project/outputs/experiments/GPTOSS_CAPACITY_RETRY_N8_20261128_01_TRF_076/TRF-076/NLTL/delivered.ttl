@@ -1,0 +1,92 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+
+#########################
+#  Shape for propeller blade load cases
+#########################
+nltl:PropellerBladeLoadCaseShape
+    a sh:NodeShape ;
+    # sh:targetClass nltl:propellerBladeLoadCase ;  # Removed to respect admission scope
+    sh:property [
+        sh:path nltl:propellerBladeLoadCaseNumber ;
+        sh:datatype xsd:integer ;
+        sh:minInclusive 1 ;
+        sh:maxInclusive 5 ;
+        sh:message "Propeller blade load case number must be an integer between 1 and 5." ;
+    ] ;
+    rdfs:comment "Represents a single load case (1‑5) defined in Table 6‑4. The exact meaning of each case is defined in the source clause 6.5.1.3. Distinctness of multiple instances (e.g., ensuring that cases 1‑4 are each present) cannot be enforced with pure SHACL constraints; this ambiguity is recorded." .
+
+#########################
+#  Shape for ships (admitted population)
+#########################
+nltl:ShipShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:ship ;
+    
+    # 1. Propeller type (string, deprecated but retained for conditional logic)
+    sh:property [
+        sh:path nltl:propellerType ;
+        sh:datatype xsd:string ;
+        sh:message "Propeller type must be provided (e.g., \"CP\" or \"FP\")." ;
+    ] ;
+    
+    # 2. Propeller reversing capability (boolean)
+    sh:property [
+        sh:path nltl:propellerReversingCapability ;
+        sh:datatype xsd:boolean ;
+        sh:message "Propeller reversing capability must be a boolean." ;
+    ] ;
+    
+    # 3. Blade‑load‑case coverage flag (boolean) – reflects whether required cases are covered
+    sh:property [
+        sh:path nltl:bladeLoadCaseCoverage ;
+        sh:datatype xsd:boolean ;
+        sh:message "Blade load case coverage flag must be a boolean." ;
+    ] ;
+    
+    # 4. Association to load‑case individuals
+    sh:property [
+        sh:path nltl:hasPropellerBladeLoadCase ;
+        sh:node nltl:PropellerBladeLoadCaseShape ;
+        sh:qualifiedValueShape [
+            a sh:NodeShape ;
+            sh:property [
+                sh:path nltl:propellerBladeLoadCaseNumber ;
+                sh:in ( 1 2 3 4 ) ;
+                sh:message "For any ship, load cases 1‑4 must be present for both CP and FP propellers." ;
+            ] ;
+        ] ;
+        sh:qualifiedMinCount 4 ;
+        sh:message "At least four distinct load‑case instances with numbers 1‑4 are required." ;
+    ] ;
+    
+    # 5. Conditional requirement: load case 5 for FP + reversing
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "If propeller type is \"FP\" and reversing capability is true, a load case with number 5 must be present." ;
+        sh:select """
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+            SELECT $this
+            WHERE {
+                $this nltl:propellerType ?ptype .
+                $this nltl:propellerReversingCapability true .
+                FILTER ( lcase(str(?ptype)) = "fp" )
+                FILTER NOT EXISTS {
+                    $this nltl:hasPropellerBladeLoadCase ?lc .
+                    ?lc nltl:propellerBladeLoadCaseNumber 5 .
+                }
+            }
+        """ ;
+    ] ;
+    
+    rdfs:comment """
+        This shape encodes the obligations of requirement TRF‑076 clause 6.5.1.3.
+        - Load cases 1‑4 are mandatory for all ships regardless of propeller type.
+        - Load case 5 is mandatory only when the propeller is of type FP and the ship is capable of reversing.
+        - The boolean property bladeLoadCaseCoverage is provided for downstream use but its truth value is not derived automatically; it must be supplied by the data producer.
+        - Distinctness of the four required cases is noted as an unresolved ambiguity: SHACL alone cannot guarantee that the four required instances have unique numbers 1‑4.
+    """ .

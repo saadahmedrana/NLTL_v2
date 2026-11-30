@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt/> .\n@prefix unit: <http://qudt.org/vocab/unit/> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n@prefix ex:   <http://example.org/shapes#> .\n\n# -----------------------------------------------------------------\n# Shape for QUDT QuantityValue (propeller pitch values)\n# -----------------------------------------------------------------\nex:QuantityShape\n    a sh:NodeShape ;\n    sh:property [\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"A propeller pitch quantity must have exactly one numeric decimal value.\" ;\n    ] ;\n    sh:property [\n        sh:path qudt:unit ;\n        sh:hasValue unit:M ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"A propeller pitch quantity must be expressed in metres (unit M).\" ;\n    ] .\n\n# -----------------------------------------------------------------\n# Shape that captures the requirement TRF‑084 for ships\n# -----------------------------------------------------------------\nex:ShipShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    # pitchValueKnown – true if the pitch at MCR bollard is known\n    sh:property [\n        sh:path nltl:pitchValueKnown ;\n        sh:datatype xsd:boolean ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"The boolean property pitchValueKnown must be present exactly once for each ship.\" ;\n    ] ;\n    # Propeller pitch at MCR (bollard condition)\n    sh:property [\n        sh:path nltl:propellerPitchAtMcrBollard ;\n        sh:node ex:QuantityShape ;\n        sh:message \"If supplied, the propeller pitch at MCR (bollard) must be a QUDT QuantityValue.\" ;\n    ] ;\n    # Propeller pitch at MCR (free‑running condition)\n    sh:property [\n        sh:path nltl:propellerPitchAtMcrFreeRunning ;\n        sh:node ex:QuantityShape ;\n        sh:message \"If supplied, the propeller pitch at MCR (free‑running) must be a QUDT QuantityValue.\" ;\n    ] ;\n    # -----------------------------------------------------------------\n    # SPARQL constraint: when the pitch is *not* known, the bollard pitch\n    # must equal 0.7 × the free‑running pitch (both expressed in metres).\n    # -----------------------------------------------------------------\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"When pitchValueKnown is false, the bollard pitch must equal 0.7 × the free‑running pitch (both in metres).\" ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt/>\n            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>\n\n            SELECT $this WHERE {\n                $this nltl:pitchValueKnown false .\n\n                # both pitch quantities must be present\n                $this nltl:propellerPitchAtMcrBollard ?bollardQV .\n                $this nltl:propellerPitchAtMcrFreeRunning ?freeQV .\n\n                ?bollardQV qudt:numericValue ?bollardVal .\n                ?freeQV    qudt:numericValue ?freeVal .\n\n                # check the arithmetic relation; any deviation is a violation\n                FILTER ( ?bollardVal != (0.7 * ?freeVal) )\n            }\n        \"\"\" ;\n    ] .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 27457,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 26800,
+      "input_tokens_per_turn": [
+        27457
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 2649,
+    "output_tokens_details": {
+      "reasoning_tokens": 1805,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        2649
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 30106
+  },
+  "provider_response": {
+    "id": "resp_b7ccbda3a120861e",
+    "created_at": 1795872554,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_9062a19ac0c26597",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to produce SHACL shapes implementing the requirement TRF-084. The requirement text: \"For CP propellers, the propeller pitch, P0.7 shall correspond to MCR in bollard condition. If not known, P0.7 shall have a value equal to 0.7*P0.7n, where P0.7n is the propeller pitch at MCR in free running condition.\"\n\nWe have ontology terms:\n\n- pitchValueKnown (DatatypeProperty) boolean, domain benchmarkEntity (but also termOwners says pitchValueKnown owned by ship). However domain is benchmarkEntity. Ownership set to ship. We'll likely need shape targeting ship (owner class). Also shapes for quantities: propellerPitchAtMcrBollard (ObjectProperty) with range QuantityValue. Similarly propellerPitchAtMcrFreeRunning.\n\nWe need to represent constraints:\n\n- For CP propellers: need propellerType? property propellerType maybe indicates type; but propellerType is a string. Not explicit CP vs other. But the requirement applies to CP propellers. Since we cannot infer CP propeller without additional info, we may need to express conditional shape but without target we cannot. Possibly we can model as constraint on ship with propellerPitchAtMcrBollard must exist, and either pitchValueKnown true indicates known, else if false then we must enforce relation that pitchAtMcrBollard equals 0.7 * pitchAtMcrFreeRunning.\n\nIn SHACL, we can use sh:or with property shapes.\n\nWe need to use quantityEncoding: numericValue predicate is qudt:numericValue, unit predicate qudt:unit.\n\nSo we need to express calculation constraint: value of propellerPitchAtMcrBollard equals 0.7 * value of propellerPitchAtMcrFreeRunning. SHACL can't do arithmetic directly, but can use sh:property with sh:lessThanOrEquals etc. There's sh:hasValue for precise value, but not arithmetic. However you can use sh:nodeKind sh:IRI? Not able. Could use sh:property with sh:description indicating the formula as comment. Since requirement says if not known, compute. Represent as a constraint that if pitchValueKnown false, then must have both quantities and that they satisfy the relation; we cannot enforce arithmetic, but we can note via sh:message. I think we can encode using sh:or: (1) pitchValueKnown true (means value known, perhaps then any value is okay). (2) pitchValueKnown false AND both quantity values exist, plus a sh:property with sh:hasValue for proportion? not possible.\n\nBut we could use sh:property with sh:equals? There's no standard arithmetic. Could use sh:property with sh:node with sh:property with sh:equals? Not. Maybe we use sh:property with sh:message referencing. Might just capture existence constraints.\n\nWe need to avoid inventing missing owners. Owner is ship. So shapes target ship class.\n\nDefine shapes:\n\n- ex:ShipShape a sh:NodeShape; sh:targetClass nltl:ship; (use full IRI). Also add sh:property for propellerPitchAtMcrBollard: sh:path nltl:propellerPitchAtMcrBollard; sh:node ex:QuantityShape (to enforce QuantityValue). Similarly for free running.\n\n- ex:QuantityShape: sh:nodeKind sh:IRI (or sh:BlankNode?) since QUDT QuantityValue is a resource. Additionally, enforce that it has qudt:numericValue with datatype decimal and qudt:unit with unit m. Use sh:property for numeric and unit.\n\n- ex:PitchKnownShape: property pitchValueKnown boolean.\n\n- Conditional: Use sh:or with two node shapes: ex:KnownPitchShape where pitchValueKnown true; ex:ComputedPitchShape where pitchValueKnown false and both quantities present and maybe sh:sparql constraint to enforce numeric relation. SHACL allows sh:sparql for custom constraints. We can write SPARQL query that checks if numeric values satisfy equality within tolerance? Could use simple multiplication.\n\nCreate ex:ComputedPitchShape with sh:sparql constraint:\n\nSELECT $this (???). Use query to compare values.\n\nPREFIX ex: ... Use qudt:numericValue.\n\nConstraint: FILTER (!bound(?known) || ?known = false) ; then ensure valueBollard = 0.7 * valueFreeRunning.\n\nWe need to get numeric values via property paths.\n\nImplementation:\n\nsh:sparql [\n   a sh:SPARQLConstraint ;\n   sh:message \"Propeller pitch at MCR bollard must equal 0.7 times the pitch at MCR free running when pitch value not known.\" ;\n   sh:select \"\"\"\n      SELECT $this WHERE {\n        $this nltl:pitchValueKnown ?known .\n        FILTER ( (!bound(?known)) || (?known = false) )\n        $this nltl:propellerPitchAtMcrBollard ?bollardQV .\n        $this nltl:propellerPitchAtMcrFreeRunning ?freeQV .\n        ?bollardQV qudt:numericValue ?bollardVal .\n        ?freeQV qudt:numericValue ?freeVal .\n        FILTER ( ?bollardVal = 0.7 * ?freeVal )\n      }\n   \"\"\" ;\n].\n\nBut sh:select returns rows that indicate violations? In SHACL, sh:select returns result set for nodes that violate if the SELECT returns something? Actually sh:select constraint selects result rows and if any row is returned, it's a violation. So we need to select nodes where condition violated. So we need logic opposite: select where known is false and either missing quantities or value not equal 0.7*.\n\nSimplify: SELECT $this WHERE { $this nltl:pitchValueKnown false . $this nltl:propellerPitchAtMcrBollard ?bollardQV . $this nltl:propellerPitchAtMcrFreeRunning ?freeQV . ?bollardQV qudt:numericValue ?bollardVal . ?freeQV qudt:numericValue ?freeVal . FILTER ( ?bollardVal != 0.7 * ?freeVal ) } UNION patterns for missing values.\n\nBetter expresses violation, that's fine.\n\nNow shape structure:\n\nex:ShipShape includes property shapes for pitch known, quantities.\n\nAdd sh:or combining two shapes? Might not need; we can just have constraints directly; we can include the SPARQL constraint that only triggers when pitchValueKnown false.\n\nThus define ex:ShipShape with sh:property for pitchValueKnown (type boolean), propellerPitchAtMcrBollard, propellerPitchAtMcrFreeRunning, and sh:sparql constraint.\n\nNow ensure units: for quantity shape, we can define that qudt:unit must be <http://qudt.org/vocab/unit/M>. We'll add property shape.\n\nNow produce Turtle.\n\nMake prefixes: @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix nltl: <https://w3id.org/nltl/vocab#> . @prefix qudt: <http://qudt.org/schema/qudt/> . @prefix unit: <http://qudt.org/vocab/unit/> . Also xsd.\n\nNow shapes:\n\nex:QuantityShape a sh:NodeShape; sh:targetClass qdt:QuantityValue? Actually used as node shape for values, not targeting, but use sh:property shapes.\n\nDefine ex:QuantityShape with sh:property [ sh:path qudt:numericValue; sh:datatype xsd:decimal; sh:minCount 1; ] ; sh:property [ sh:path qudt:unit; sh:hasValue unit:M ; sh:minCount 1; ].\n\nNow ex:ShipShape targetClass nltl:ship; sh:property for pitchValueKnown: sh:path nltl:pitchValueKnown; sh:datatype xsd:boolean; sh:minCount 1;.\n\nproperty for pitchAtMcrBollard: sh:path nltl:propellerPitchAtMcrBollard; sh:node ex:QuantityShape; sh:minCount 0; because possibly missing if known true.\n\nSimilarly for freeRunning.\n\nAdd sh:sparql constraint as described.\n\nAlso maybe mention that the requirement only for CP propellers (controllable pitch). But we cannot enforce since propellerType not provided. Could add a sh:or condition based on propellerType = \"CP\". Not needed.\n\nNow ensure usage of termOwners: already ship.\n\nFinish.\n\nReturn <BEGIN_SHACL> line and <END_SHACL> line.\n\nProceed.",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_ad31777512b5dbf4",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt/> .\n@prefix unit: <http://qudt.org/vocab/unit/> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n@prefix ex:   <http://example.org/shapes#> .\n\n# -----------------------------------------------------------------\n# Shape for QUDT QuantityValue (propeller pitch values)\n# -----------------------------------------------------------------\nex:QuantityShape\n    a sh:NodeShape ;\n    sh:property [\n        sh:path qudt:numericValue ;\n        sh:datatype xsd:decimal ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"A propeller pitch quantity must have exactly one numeric decimal value.\" ;\n    ] ;\n    sh:property [\n        sh:path qudt:unit ;\n        sh:hasValue unit:M ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"A propeller pitch quantity must be expressed in metres (unit M).\" ;\n    ] .\n\n# -----------------------------------------------------------------\n# Shape that captures the requirement TRF‑084 for ships\n# -----------------------------------------------------------------\nex:ShipShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    # pitchValueKnown – true if the pitch at MCR bollard is known\n    sh:property [\n        sh:path nltl:pitchValueKnown ;\n        sh:datatype xsd:boolean ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"The boolean property pitchValueKnown must be present exactly once for each ship.\" ;\n    ] ;\n    # Propeller pitch at MCR (bollard condition)\n    sh:property [\n        sh:path nltl:propellerPitchAtMcrBollard ;\n        sh:node ex:QuantityShape ;\n        sh:message \"If supplied, the propeller pitch at MCR (bollard) must be a QUDT QuantityValue.\" ;\n    ] ;\n    # Propeller pitch at MCR (free‑running condition)\n    sh:property [\n        sh:path nltl:propellerPitchAtMcrFreeRunning ;\n        sh:node ex:QuantityShape ;\n        sh:message \"If supplied, the propeller pitch at MCR (free‑running) must be a QUDT QuantityValue.\" ;\n    ] ;\n    # -----------------------------------------------------------------\n    # SPARQL constraint: when the pitch is *not* known, the bollard pitch\n    # must equal 0.7 × the free‑running pitch (both expressed in metres).\n    # -----------------------------------------------------------------\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"When pitchValueKnown is false, the bollard pitch must equal 0.7 × the free‑running pitch (both in metres).\" ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt/>\n            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>\n\n            SELECT $this WHERE {\n                $this nltl:pitchValueKnown false .\n\n                # both pitch quantities must be present\n                $this nltl:propellerPitchAtMcrBollard ?bollardQV .\n                $this nltl:propellerPitchAtMcrFreeRunning ?freeQV .\n\n                ?bollardQV qudt:numericValue ?bollardVal .\n                ?freeQV    qudt:numericValue ?freeVal .\n\n                # check the arithmetic relation; any deviation is a violation\n                FILTER ( ?bollardVal != (0.7 * ?freeVal) )\n            }\n        \"\"\" ;\n    ] .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 27457,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 26800,
+        "input_tokens_per_turn": [
+          27457
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 2649,
+      "output_tokens_details": {
+        "reasoning_tokens": 1805,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          2649
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 30106
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 15.100822082982631,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 27383,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 44407,
+    "input_plus_output_lower_bound": 43383,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 102423,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 27457,
+    "actual_input_minus_content_tokens": 74
+  }
+}

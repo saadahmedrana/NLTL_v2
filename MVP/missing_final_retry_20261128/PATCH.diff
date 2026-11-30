@@ -1,0 +1,277 @@
+--- before/src/nltlv2/runner.py
++++ after/src/nltlv2/runner.py
+@@ -252,7 +252,7 @@
+     status='ATTEMPT_LIMIT_EXHAUSTED'
+    except Exception as e:
+     text=str(e);integrity=any(w in text for w in ['STALE','INTEGRITY','ABSENT','FEEDBACK','TRUNCATED_PREVIOUS','RENDERED_REQUEST'])
+-    status='CAPACITY_STOP' if text in {'MODEL_CONTEXT_TOKEN_LIMIT_EXCEEDED_NO_TRUNCATION','VERIFIED_CONTEXT_ACCOUNTING_REQUIRED_NO_DISPATCH'} else 'PROVIDER_CALL_LIMIT_EXHAUSTED' if text=='PROVIDER_CALL_LIMIT_EXHAUSTED' else 'REQUEST_INTEGRITY_FAILURE' if integrity else 'RESOURCE_ATTRIBUTION_UNCERTAIN' if isinstance(e,(TimeoutError,MemoryError,RecursionError)) or 'timeout' in type(e).__name__.lower() else 'INFRASTRUCTURE_FAILURE';operational=dict(status=status,type=type(e).__name__,diagnostic=text,attempt=attempt,no_automatic_retry=True);write(self.output/'operational_failure.json',operational)
++    status='FINAL_OUTPUT_UNAVAILABLE' if text=='FINAL_OUTPUT_RETRY_EXHAUSTED' else 'LIMIT_REACHED' if text=='CAPACITY_RETRY_LIMIT_REACHED' else 'CAPACITY_STOP' if text in {'MODEL_CONTEXT_TOKEN_LIMIT_EXCEEDED_NO_TRUNCATION','VERIFIED_CONTEXT_ACCOUNTING_REQUIRED_NO_DISPATCH'} else 'PROVIDER_CALL_LIMIT_EXHAUSTED' if text=='PROVIDER_CALL_LIMIT_EXHAUSTED' else 'REQUEST_INTEGRITY_FAILURE' if integrity else 'RESOURCE_ATTRIBUTION_UNCERTAIN' if isinstance(e,(TimeoutError,MemoryError,RecursionError)) or 'timeout' in type(e).__name__.lower() else 'INFRASTRUCTURE_FAILURE';operational=dict(status=status,type=type(e).__name__,diagnostic=text,attempt=attempt,no_automatic_retry=True);write(self.output/'operational_failure.json',operational)
+     if c is not None and not any(h['version']==c.version for h in history):
+      row=dict(attempt=attempt,version=c.version,sha256=c.sha256,status=status,accepted=False,technical=technical or {},findings=[f.asdict() for f in fs],review=None,interrupted=True,terminal_reason=operational,structural_change_manifest=changes,elapsed_seconds=time.monotonic()-attempt_start,request_metrics=self.response_metrics[metrics_start:])
+      history.append(row);write(self.output/'history.json',history);write(self.output/f'findings_{attempt:02d}.json',row['findings']);self.transition(c,status,operational_failure=operational)
+--- before/src/nltlv2/capacity_retry.py
++++ after/src/nltlv2/capacity_retry.py
+@@ -2,6 +2,14 @@
+ import copy,json,hashlib
+ 
+ CAPACITY_ERRORS={'MODEL_CONTEXT_TOKEN_LIMIT_EXCEEDED_NO_TRUNCATION','PROVIDER_CONTEXT_LIMIT_EXCEEDED'}
++FINAL_OUTPUT_RETRY_PROMPT='''FINAL-ANSWER DELIVERY RETRY (one retry only).
++The provider marked the previous response completed but delivered no usable final
++assistant answer. Perform the SAME task using the unchanged supplied packet.
++Return the answer in your final assistant response, following the original output
++protocol exactly. Do not finish after reasoning alone. If code is requested,
++return the complete revised candidate with the required markers. If an assessment
++is requested, return its required decision and feedback. No new candidate, finding
++or approval exists until a valid final answer is delivered and checked.'''
+ RETRY_PROMPT='''CAPACITY-LIMIT RETRY (one retry only).
+ The previous request reached a context-capacity limit. Perform the SAME task and
+ follow the original output protocol. Keep the response concise and within the
+@@ -79,6 +87,6 @@
+  if exit_code or receipt.get('errors'):return True
+  for result in [run or {},single or {}]:
+   failure=(result.get('final_approval') or {}).get('failure_status') or result.get('status')
+-  if failure in {'LIMIT_REACHED','CAPACITY_STOP'}:continue
++  if failure in {'LIMIT_REACHED','CAPACITY_STOP','FINAL_OUTPUT_UNAVAILABLE'}:continue
+   if result.get('operational_failure') or failure in {'INFRASTRUCTURE_FAILURE','REQUEST_INTEGRITY_FAILURE','RESOURCE_ATTRIBUTION_UNCERTAIN','PROVIDER_CALL_LIMIT_EXHAUSTED','WORKFLOW_TIME_LIMIT_EXHAUSTED','OUTPUT_TOKEN_LIMIT_EXHAUSTED'}:return True
+  return False
+--- before/src/nltlv2/transport.py
++++ after/src/nltlv2/transport.py
+@@ -88,17 +88,20 @@
+  def dispatch(self,request,latest=None,expected_findings=None):
+   if self.disabled:raise RuntimeError('DISPATCH_CLOSED')
+   from .capacity_retry import CAPACITY_ERRORS
++  recoverable=CAPACITY_ERRORS|{'HOSTED_FINAL_OUTPUT_MISSING'}
+   try:return self._dispatch_once(request,latest,expected_findings)
+   except RuntimeError as error:
+-   if str(error) not in CAPACITY_ERRORS:raise
+-   trigger=self.dispatch_attempts
+-   write(self.output/f'capacity_retry_{trigger:03d}_trigger.json',dict(reason=str(error),route=request['route'],retry_number=1))
+-  try:return self._dispatch_once(request,latest,expected_findings,capacity_retry=True)
++   if str(error) not in recoverable:raise
++   trigger=self.dispatch_attempts;cause=str(error)
++   prefix='capacity_retry' if cause in CAPACITY_ERRORS else 'final_output_retry'
++   write(self.output/f'{prefix}_{trigger:03d}_trigger.json',dict(reason=cause,route=request['route'],retry_number=1,shared_recovery_limit=1))
++  try:return self._dispatch_once(request,latest,expected_findings,capacity_retry=cause in CAPACITY_ERRORS,final_output_retry=cause=='HOSTED_FINAL_OUTPUT_MISSING')
+   except RuntimeError as error:
+-   if str(error) not in CAPACITY_ERRORS:raise
+-   write(self.output/f'capacity_retry_{trigger:03d}_exhausted.json',dict(status='LIMIT_REACHED',reason=str(error),retry_number=1,skipped_request=True,last_candidate_preserved=True,continue_next_requirement=True))
+-   raise RuntimeError('CAPACITY_RETRY_LIMIT_REACHED') from None
+- def _dispatch_once(self,request,latest=None,expected_findings=None,capacity_retry=False):
++   if str(error) not in recoverable:raise
++   capacity=str(error) in CAPACITY_ERRORS
++   write(self.output/f'{prefix}_{trigger:03d}_exhausted.json',dict(status='LIMIT_REACHED' if capacity else 'FINAL_OUTPUT_UNAVAILABLE',initial_reason=cause,reason=str(error),retry_number=1,skipped_request=True,last_candidate_preserved=True,continue_next_requirement=True))
++   raise RuntimeError('CAPACITY_RETRY_LIMIT_REACHED' if capacity else 'FINAL_OUTPUT_RETRY_EXHAUSTED') from None
++ def _dispatch_once(self,request,latest=None,expected_findings=None,capacity_retry=False,final_output_retry=False):
+   if request['model']!=self.expected_model:raise ValueError('PROVIDER_MODEL_INTEGRITY_FAILURE')
+   if request['route']=='fresh_regeneration':raise ValueError('FRESH_REGENERATION_DISABLED')
+   if request['route'].endswith('repair'):assert_integrity(request,latest,expected_findings)
+@@ -113,6 +116,10 @@
+    from .capacity_retry import retry_payload
+    payload,proof=retry_payload(payload)
+    write(self.output/f'attempt_{self.dispatch_attempts+1:03d}_capacity_retry.json',proof)
++  if final_output_retry:
++   from .capacity_retry import FINAL_OUTPUT_RETRY_PROMPT
++   payload['input'][0]['content'][0]['text']+='\n\n'+FINAL_OUTPUT_RETRY_PROMPT
++   write(self.output/f'attempt_{self.dispatch_attempts+1:03d}_final_output_retry.json',dict(retry_number=1,original_packet_unchanged=True,special_prompt=FINAL_OUTPUT_RETRY_PROMPT))
+   encoded=json.dumps(payload,ensure_ascii=False).encode('utf-8')
+   from .token_budget import preflight
+   self.dispatch_attempts+=1
+--- before/src/nltlv2/iterative.py
++++ after/src/nltlv2/iterative.py
+@@ -15,9 +15,9 @@
+ 
+ MAX_CANDIDATES=10
+ MAX_PRIMARY_REVIEWS=12  # ten candidates plus two retrieval follow-up reviews
+-MAX_CALLS=72  # Original 36-request envelope, each with at most one capacity retry
++MAX_CALLS=72  # Original 36-request envelope, each with one shared capacity/missing-final retry
+ MAX_SECONDS=13560  # 72 * 180 seconds HTTP budget plus 600 seconds local work allowance
+-FATAL={'REQUEST_INTEGRITY_FAILURE','INFRASTRUCTURE_FAILURE','RESOURCE_ATTRIBUTION_UNCERTAIN','LIMIT_REACHED','CAPACITY_STOP','PROVIDER_CALL_LIMIT_EXHAUSTED','WORKFLOW_TIME_LIMIT_EXHAUSTED','OUTPUT_TOKEN_LIMIT_EXHAUSTED'}
++FATAL={'REQUEST_INTEGRITY_FAILURE','INFRASTRUCTURE_FAILURE','RESOURCE_ATTRIBUTION_UNCERTAIN','FINAL_OUTPUT_UNAVAILABLE','LIMIT_REACHED','CAPACITY_STOP','PROVIDER_CALL_LIMIT_EXHAUSTED','WORKFLOW_TIME_LIMIT_EXHAUSTED','OUTPUT_TOKEN_LIMIT_EXHAUSTED'}
+ 
+ def configure(r):
+  cfg=r.cfg;r.review_conflicts_history=[]
+@@ -68,6 +68,7 @@
+ def failure_status(e):
+  t=str(e)
+  if t=='CAPACITY_RETRY_LIMIT_REACHED':return 'LIMIT_REACHED'
++ if t=='FINAL_OUTPUT_RETRY_EXHAUSTED':return 'FINAL_OUTPUT_UNAVAILABLE'
+  if any(w in t for w in ['STALE','INTEGRITY','ABSENT','FEEDBACK','TRUNCATED_PREVIOUS','RENDERED_REQUEST']):return 'REQUEST_INTEGRITY_FAILURE'
+  if t in ['MODEL_CONTEXT_TOKEN_LIMIT_EXCEEDED_NO_TRUNCATION','VERIFIED_CONTEXT_ACCOUNTING_REQUIRED_NO_DISPATCH']:return 'CAPACITY_STOP'
+  if t in ['PROVIDER_CALL_LIMIT_EXHAUSTED','WORKFLOW_TIME_LIMIT_EXHAUSTED','OUTPUT_TOKEN_LIMIT_EXHAUSTED']:return t
+@@ -231,7 +232,7 @@
+  approval=None
+  if c is not None and r.cfg['method']=='NLTL' and (r.cfg.get('review_routing')!='binary_until_final' or c.version==maximum and stop=='FINAL_CANDIDATE_REACHED'):
+   approval=final_assess(r,c,context,previous,changes,tracker,technical,fs,stop)
+-  if approval.get('failure_status')=='LIMIT_REACHED':stop='LIMIT_REACHED'
++  if approval.get('failure_status') in {'LIMIT_REACHED','FINAL_OUTPUT_UNAVAILABLE'}:stop=approval['failure_status']
+   # Recheck immutable source identity after the final role, never revalidate the code.
+   try:r.verify_inputs()
+   except Exception as e:stop='REQUEST_INTEGRITY_FAILURE';approval.update(status='APPROVAL_UNAVAILABLE',reason=str(e));write(r.output/'final_approval.json',approval)
+@@ -248,5 +249,5 @@
+   write(r.output/'history.json',history)
+  if accepted:shutil.copyfile(r.output/f'candidate_{c.version:02d}.ttl',r.output/'delivered.ttl')
+  write(r.output/'delivery.json',delivery)
+- result=dict(packet_policy=r.cfg.get('packet_policy'),review_interface=r.cfg.get('review_interface'),version='0.13.1' if r.cfg.get('review_interface')=='plain_feedback_v1' else '0.12.5' if r.cfg.get('packet_policy') else '0.12.3' if r.cfg.get('review_interface')=='diagnostic_refs_v2' else '0.12.2' if r.cfg.get('review_interface') else '0.12.1' if r.cfg.get('review_routing')=='binary_until_final' else '0.12.0',review_routing=r.cfg.get('review_routing'),early_reviewer_acceptance=early_accepted,workflow='iterative_v1',method=r.cfg['method'],model=r.cfg['model'],requirement_id=rid,status=status,stop_reason=stop,shared_start=shared_start is not None,history=history,material_context_history=copy.deepcopy(getattr(r,'plain_material_context',[])),context_questions=copy.deepcopy(r.context_questions),review_conflicts_history=copy.deepcopy(r.review_conflicts_history),candidate_attempts=len(list(r.output.glob('candidate_*.ttl'))),effective_max_candidates=maximum,effective_max_provider_calls=r.cfg['continuation']['max_provider_calls'],repair_counts=counts,repair_calls=sum(q['route'].endswith('repair') for q in r.calls),generation_calls=sum(q['route']=='generation' for q in r.calls),dispatch_attempts=len(r.calls),provider_calls=(r.transport.calls-r.physical_calls_start) if type(getattr(r.transport,'calls',None)) is int else 0,call_counts_by_route={route:sum(q['route']==route for q in r.calls) for route in sorted({q['route'] for q in r.calls})},accepted_version=c.version if accepted else None,evaluation_candidate=c.version if accepted or r.cfg['method']=='Single-shot' and c else None,last_candidate=last,delivery=delivery,final_approval=approval,operational_failure=operational,elapsed_seconds=time.monotonic()-r.workflow_start,token_usage={k:sum((m.get('usage') or {}).get(k,0) or 0 for m in r.response_metrics) for k in ['input_tokens','output_tokens','total_tokens']},request_metrics=r.response_metrics,complete_verification=False,behavioral_gold_consulted=False,finite_budget=dict(code_candidates=10,code_revisions=9,primary_reviews=12,final_assessments=1,response_corrections_per_assessment=1,physical_calls=MAX_CALLS,reserved_output_tokens=MAX_CALLS*16000,capacity_retries_per_request=1,dispatch_seconds=MAX_SECONDS),approval_is_same_model_separate_role=True)
++ result=dict(packet_policy=r.cfg.get('packet_policy'),review_interface=r.cfg.get('review_interface'),version='0.13.2' if r.cfg.get('review_interface')=='plain_feedback_v1' else '0.12.5' if r.cfg.get('packet_policy') else '0.12.3' if r.cfg.get('review_interface')=='diagnostic_refs_v2' else '0.12.2' if r.cfg.get('review_interface') else '0.12.1' if r.cfg.get('review_routing')=='binary_until_final' else '0.12.0',review_routing=r.cfg.get('review_routing'),early_reviewer_acceptance=early_accepted,workflow='iterative_v1',method=r.cfg['method'],model=r.cfg['model'],requirement_id=rid,status=status,stop_reason=stop,shared_start=shared_start is not None,history=history,material_context_history=copy.deepcopy(getattr(r,'plain_material_context',[])),context_questions=copy.deepcopy(r.context_questions),review_conflicts_history=copy.deepcopy(r.review_conflicts_history),candidate_attempts=len(list(r.output.glob('candidate_*.ttl'))),effective_max_candidates=maximum,effective_max_provider_calls=r.cfg['continuation']['max_provider_calls'],repair_counts=counts,repair_calls=sum(q['route'].endswith('repair') for q in r.calls),generation_calls=sum(q['route']=='generation' for q in r.calls),dispatch_attempts=len(r.calls),provider_calls=(r.transport.calls-r.physical_calls_start) if type(getattr(r.transport,'calls',None)) is int else 0,call_counts_by_route={route:sum(q['route']==route for q in r.calls) for route in sorted({q['route'] for q in r.calls})},accepted_version=c.version if accepted else None,evaluation_candidate=c.version if accepted or r.cfg['method']=='Single-shot' and c else None,last_candidate=last,delivery=delivery,final_approval=approval,operational_failure=operational,elapsed_seconds=time.monotonic()-r.workflow_start,token_usage={k:sum((m.get('usage') or {}).get(k,0) or 0 for m in r.response_metrics) for k in ['input_tokens','output_tokens','total_tokens']},request_metrics=r.response_metrics,complete_verification=False,behavioral_gold_consulted=False,finite_budget=dict(code_candidates=10,code_revisions=9,primary_reviews=12,final_assessments=1,response_corrections_per_assessment=1,physical_calls=MAX_CALLS,reserved_output_tokens=MAX_CALLS*16000,capacity_retries_per_request=1,shared_transport_retries_per_request=1,dispatch_seconds=MAX_SECONDS),approval_is_same_model_separate_role=True)
+  write(r.output/'run.json',result);progress(r,'complete',c.version if c else 0,stop_reason=stop);return result
+--- before/scripts/iterative_smoke.py
++++ after/scripts/iterative_smoke.py
+@@ -50,9 +50,9 @@
+  for rid in REQUIREMENTS:
+   old=load(path('outputs/experiments/GPTOSS_CHECKER_DEVELOPMENT20_20261126_01_'+rid.replace('-','_')+'/manifest.frozen.json'))
+   m=copy.deepcopy(old);cfg=m['config'];cfg.pop('repair_limits',None)
+-  cfg.update(packet_policy='revision_context_v1',review_interface='plain_feedback_v1',review_routing='binary_until_final',workflow='iterative_v1',maximum_candidate_attempts=10,delivery_policy='final_approval',review_contract_version=4,live_progress=True,pipeline_version='0.13.1',continuation=dict(max_provider_calls=MAX_CALLS))
++  cfg.update(packet_policy='revision_context_v1',review_interface='plain_feedback_v1',review_routing='binary_until_final',workflow='iterative_v1',maximum_candidate_attempts=10,delivery_policy='final_approval',review_contract_version=4,live_progress=True,pipeline_version='0.13.2',continuation=dict(max_provider_calls=MAX_CALLS))
+   cfg['context_resolution'].update(max_reviews_per_run=12,max_reviews_per_candidate=3,max_rounds=2)
+-  m.update(label='HOSTED_GPT_OSS_SHARED_START_SMOKE',pipeline_version='0.13.1',patch_snapshot='ITERATIVE_DIAGNOSTIC_PLAIN_FEEDBACK_V1_20261127',freeze_lock=freeze,requirements=[rid],scope_files={rid:old['scope_files'][rid]},max_physical_calls=MAX_CALLS,max_execution_seconds=MAX_SECONDS,max_reserved_output_tokens=MAX_CALLS*16000,request_timeout_seconds=180,start_requirement_reserve_seconds=0,final_review='Terminal approver only at the configured code-candidate cap; early ordinary reviewer approval stops without a terminal call. Same GPT-OSS model, no repair after final assessment.',selection_reason=REASONS[rid],label_note='Exposed development smoke; same-model final role is not independent-model verification.')
++  m.update(label='HOSTED_GPT_OSS_SHARED_START_SMOKE',pipeline_version='0.13.2',patch_snapshot='ITERATIVE_DIAGNOSTIC_PLAIN_FEEDBACK_V1_20261127',freeze_lock=freeze,requirements=[rid],scope_files={rid:old['scope_files'][rid]},max_physical_calls=MAX_CALLS,max_execution_seconds=MAX_SECONDS,max_reserved_output_tokens=MAX_CALLS*16000,request_timeout_seconds=180,start_requirement_reserve_seconds=0,final_review='Terminal approver only at the configured code-candidate cap; early ordinary reviewer approval stops without a terminal call. Same GPT-OSS model, no repair after final assessment.',selection_reason=REASONS[rid],label_note='Exposed development smoke; same-model final role is not independent-model verification.')
+   m['token_limits'].update(local_safety_margin_tokens=1024,require_verified_token_count=True)
+   if cfg['model']!='gpt-oss-120b' or cfg['generation_max_tokens']!=16000 or cfg['review_max_tokens']!=16000:raise ValueError('SMOKE_MODEL_OUTPUT_SETTINGS_CHANGED')
+   admission=load_admission(project,dict(cfg,admission_file=m['scope_files'][rid]),schema,rid)
+--- before/tests/test_plain_feedback.py
++++ after/tests/test_plain_feedback.py
+@@ -32,7 +32,7 @@
+     self.assertNotIn('examples',b['context']);self.assertNotIn('current_findings',b);self.assertNotIn('reviewer_diagnostics',b);self.assertNotIn('evidence_catalog',b)
+     self.assertEqual(q['system'],(self.root/'prompts/plain_revision.txt').read_text());self.assertNotEqual(q['system'],(self.root/'prompts/generator.txt').read_text());return base.wrap(base.GOOD)
+    self.assertEqual(json.loads(q['user'])['expected_response_schema']['properties']['decision']['enum'],['APPROVE','REJECT','HUMAN_REVIEW_REQUIRED']);return reply('APPROVE','No supported material defect remains in the supplied synthetic scope.')
+-  r,t,out=self.execute(handle,2);self.assertEqual(r['status'],'ACCEPTED',r);self.assertEqual(r['repair_calls'],1);self.assertEqual(r['version'],'0.13.1');self.assertTrue(json.loads((out/'request_003_integrity.json').read_text())['reviewer_feedback_exact'])
++  r,t,out=self.execute(handle,2);self.assertEqual(r['status'],'ACCEPTED',r);self.assertEqual(r['repair_calls'],1);self.assertEqual(r['version'],'0.13.2');self.assertTrue(json.loads((out/'request_003_integrity.json').read_text())['reviewer_feedback_exact'])
+  def test_exact_shared_initial_response_only_one_generation(self):
+   cfg=self.config(5);out=self.root/'outputs/pair';out.mkdir();t=base.LocalTransport(lambda q,i:base.wrap(base.GOOD) if q['route']=='generation' else reply('ACCEPT','No material concern identified.'))
+   with offline_network_guard():r=run_pair(self.p,cfg,t,out,'NOVEL-RULE')
+--- before/tests/test_hosted_shared_start.py
++++ after/tests/test_hosted_shared_start.py
+@@ -53,7 +53,7 @@
+   with tempfile.TemporaryDirectory() as td:
+    root=pathlib.Path(td);t=self.transport(root);obj=self.response(output=[dict(type='reasoning',content=[dict(type='output_text',text='not final')])])
+    with patch.object(t.session,'post',return_value=Mock(status_code=200,content=json.dumps(obj).encode())):
+-    with self.assertRaisesRegex(RuntimeError,'FINAL_OUTPUT_MISSING'):t.dispatch(self.request())
++    with self.assertRaisesRegex(RuntimeError,'FINAL_OUTPUT_RETRY_EXHAUSTED'):t.dispatch(self.request())
+    self.assertTrue((root/'provider/call_001_response.body').exists())
+ 
+ class DeliveryControls(unittest.TestCase):
+--- before/tests/test_gptoss_incomplete_16k.py
++++ after/tests/test_gptoss_incomplete_16k.py
+@@ -13,7 +13,7 @@
+ class IncompleteControls(unittest.TestCase):
+  def check_object(self,obj):
+   with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'NLTL_ALLOW_MODEL_CALLS':'YES'}):
+-   root=pathlib.Path(td);env=root/'external.env';env.write_text('AALTO_AI_API_KEY=FAKE_ONLY\n');transport=HostedResponsesTransport(enabled=True,project_root=R,output=root/'provider',max_calls=1,max_seconds=60,max_output_tokens_total=16000,env_file=env)
++   root=pathlib.Path(td);env=root/'external.env';env.write_text('AALTO_AI_API_KEY=FAKE_ONLY\n');transport=HostedResponsesTransport(enabled=True,project_root=R,output=root/'provider',max_calls=2,max_seconds=60,max_output_tokens_total=32000,env_file=env)
+    request=dict(route='review',system='Software test only',user='{}',model=HOSTED_MODEL,max_output_tokens=16000)
+    with patch.object(transport.session,'post',return_value=Mock(status_code=200,content=json.dumps(obj).encode())):return transport.dispatch(request)
+  def test_actual_saved_truncated_responses_reach_existing_validator_unchanged(self):
+@@ -25,9 +25,9 @@
+     self.assertEqual(e.exception.details['code'],'TRUNCATED_REVIEW')
+  def test_completed_missing_final_remains_error(self):
+   obj=dict(model=HOSTED_MODEL,status='completed',output=[dict(type='reasoning',content=[dict(type='reasoning_text',text='Must not become final')])])
+-  with self.assertRaisesRegex(RuntimeError,'HOSTED_FINAL_OUTPUT_MISSING'):self.check_object(obj)
++  with self.assertRaisesRegex(RuntimeError,'FINAL_OUTPUT_RETRY_EXHAUSTED'):self.check_object(obj)
+  def test_completed_with_conflicting_length_marker_still_missing_final_error(self):
+-  with self.assertRaisesRegex(RuntimeError,'HOSTED_FINAL_OUTPUT_MISSING'):self.check_object(dict(model=HOSTED_MODEL,status='completed',finish_reason='max_output_tokens',output=[]))
++  with self.assertRaisesRegex(RuntimeError,'FINAL_OUTPUT_RETRY_EXHAUSTED'):self.check_object(dict(model=HOSTED_MODEL,status='completed',finish_reason='max_output_tokens',output=[]))
+  def test_completed_final_excludes_reasoning(self):
+   obj=dict(model=HOSTED_MODEL,status='completed',output=[dict(type='reasoning',content=[dict(type='reasoning_text',text='Hidden analysis')]),dict(type='message',role='assistant',content=[dict(type='output_text',text='{}')])]);self.assertEqual(self.check_object(obj)['text'],'{}')
+  def test_partial_review_is_not_accepted(self):
+--- before/tests/test_missing_final_retry.py
++++ after/tests/test_missing_final_retry.py
+@@ -0,0 +1,79 @@
++"""Missing-final recovery uses mocked HTTP, never reasoning as candidate code."""
++import json,pathlib,tempfile,unittest,copy
++from unittest.mock import patch,Mock
++import test_hosted_shared_start as hosted
++import test_plain_feedback as plain
++import test_general_pipeline as base
++from nltlv2.capacity_retry import batch_should_stop
++from nltlv2.transport import HOSTED_MODEL
++
++def missing():return dict(model=HOSTED_MODEL,status='completed',output=[dict(type='reasoning',content=[dict(type='reasoning_text',text='Synthetic reasoning, never final code.')])],usage=dict(input_tokens=17,output_tokens=5))
++def http(value,status=200):return Mock(status_code=status,content=json.dumps(value).encode())
++
++class MissingFinalControls(unittest.TestCase):
++ @patch.dict('os.environ',{'NLTL_ALLOW_MODEL_CALLS':'YES'})
++ def test_one_retry_with_special_prompt_and_identical_user_packet(self):
++  with tempfile.TemporaryDirectory() as td:
++   controls=hosted.HostedControls();t=controls.transport(pathlib.Path(td));request=controls.request()
++   try:
++    with patch.object(t.session,'post',side_effect=[http(missing()),http(controls.response())]) as post:response=t.dispatch(request)
++    self.assertEqual(response['text'],'FINAL');self.assertEqual(post.call_count,2)
++    first,second=[json.loads(call.kwargs['data']) for call in post.call_args_list]
++    self.assertEqual(first['input'][1],second['input'][1]);self.assertIn('FINAL-ANSWER DELIVERY RETRY',second['input'][0]['content'][0]['text'])
++    self.assertEqual(first['max_output_tokens'],second['max_output_tokens']);self.assertEqual(second['truncation'],'disabled')
++    self.assertEqual(json.loads((t.output/'call_001_response.json').read_text())['text'],'')
++   finally:t.close()
++ @patch.dict('os.environ',{'NLTL_ALLOW_MODEL_CALLS':'YES'})
++ def test_second_missing_final_is_explicit_unavailability_and_no_third_call(self):
++  with tempfile.TemporaryDirectory() as td:
++   controls=hosted.HostedControls();t=controls.transport(pathlib.Path(td))
++   try:
++    with patch.object(t.session,'post',return_value=http(missing())) as post:
++     with self.assertRaisesRegex(RuntimeError,'FINAL_OUTPUT_RETRY_EXHAUSTED'):t.dispatch(controls.request())
++    self.assertEqual(post.call_count,2);self.assertEqual(t.calls,2)
++    record=json.loads(next(t.output.glob('*exhausted.json')).read_text());self.assertEqual(record['status'],'FINAL_OUTPUT_UNAVAILABLE')
++    self.assertEqual(len(list(t.output.glob('call_*_response.json'))),2)
++   finally:t.close()
++ @patch.dict('os.environ',{'NLTL_ALLOW_MODEL_CALLS':'YES'})
++ def test_capacity_and_missing_final_share_one_retry_not_nested_retries(self):
++  capacity=http({'error':{'code':'context_length_exceeded'}},400)
++  for responses,reason in [([capacity,http(missing())],'FINAL_OUTPUT_RETRY_EXHAUSTED'),([http(missing()),capacity],'CAPACITY_RETRY_LIMIT_REACHED')]:
++   with self.subTest(reason=reason),tempfile.TemporaryDirectory() as td:
++    controls=hosted.HostedControls();t=controls.transport(pathlib.Path(td))
++    try:
++     with patch.object(t.session,'post',side_effect=responses) as post:
++      with self.assertRaisesRegex(RuntimeError,reason):t.dispatch(controls.request())
++     self.assertEqual(post.call_count,2)
++    finally:t.close()
++ def test_initial_review_repair_and_terminal_unavailability_preserve_candidates(self):
++  for role in ['generation','review','targeted_repair','review_final_approval']:
++   c=plain.PlainFeedbackControls();c.setUp()
++   try:
++    def handle(q,i):
++     if q['route']==role:raise RuntimeError('FINAL_OUTPUT_RETRY_EXHAUSTED')
++     if q['route']=='generation':return base.wrap(base.BAD_EXTRA)
++     if q['route']=='review':return plain.reply()
++     self.fail('Unexpected additional request '+q['route'])
++    result,transport,out=c.execute(handle,1 if role=='review_final_approval' else 3)
++    self.assertEqual(result['status'],'FINAL_OUTPUT_UNAVAILABLE',role);self.assertEqual(result['stop_reason'],'FINAL_OUTPUT_UNAVAILABLE')
++    self.assertIsNone(result['evaluation_candidate']);self.assertFalse(batch_should_stop(0,{},result))
++    if role=='generation':self.assertIsNone(result['last_candidate']);self.assertEqual(result['candidate_attempts'],0)
++    else:self.assertEqual((out/'last_candidate.ttl').read_text(),base.BAD_EXTRA);self.assertEqual(result['candidate_attempts'],1)
++    if role=='review_final_approval':self.assertEqual(result['final_approval']['status'],'APPROVAL_UNAVAILABLE')
++   finally:c.tearDown()
++ def test_real_launcher_continues_after_missing_final_failure(self):
++  # Reuse the generic two-child launcher control with a different saved failure.
++  import test_capacity_retry as capacity
++  capacity.CapacityRetryControls().test_actual_launcher_continues_to_second_requirement(failure_status='FINAL_OUTPUT_UNAVAILABLE')
++ @patch.dict('os.environ',{'NLTL_ALLOW_MODEL_CALLS':'YES'})
++ def test_saved_trf085_response_remains_missing_final_and_retries_boundedly(self):
++  old=pathlib.Path(__file__).resolve().parents[3]/'capacity_retry_20261128/project/outputs/experiments/GPTOSS_CAPACITY_RETRY_N8_20261128_01_TRF_085/provider/call_003_response.body'
++  raw=old.read_bytes()
++  with tempfile.TemporaryDirectory() as td:
++   controls=hosted.HostedControls();t=controls.transport(pathlib.Path(td))
++   try:
++    with patch.object(t.session,'post',return_value=Mock(status_code=200,content=raw)) as post:
++     with self.assertRaisesRegex(RuntimeError,'FINAL_OUTPUT_RETRY_EXHAUSTED'):t.dispatch(controls.request())
++    self.assertEqual(post.call_count,2);self.assertEqual((t.output/'call_001_response.body').read_bytes(),raw)
++    self.assertEqual(json.loads((t.output/'call_001_response.json').read_text())['text'],'')
++   finally:t.close()
+--- before/tests/test_capacity_retry.py
++++ after/tests/test_capacity_retry.py
+@@ -85,7 +85,7 @@
+    self.assertEqual(result['status'],'LIMIT_REACHED');self.assertEqual(result['candidate_attempts'],1);self.assertEqual(result['last_candidate']['version'],1)
+    self.assertIsNone(result['evaluation_candidate']);self.assertEqual((out/'last_candidate.ttl').read_text(),base.BAD_EXTRA)
+   finally:c.tearDown()
+- def test_actual_launcher_continues_to_second_requirement(self):
++ def test_actual_launcher_continues_to_second_requirement(self,failure_status="LIMIT_REACHED"):
+   sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'scripts'))
+   import iterative_smoke as launcher
+   with tempfile.TemporaryDirectory() as td:
+@@ -94,7 +94,7 @@
+    for name in ['one.json','two.json']:(root/name).write_text(json.dumps({'config':{}}))
+    def child(command,logfile,pair,rid,*args):
+     seen.append(rid);d=pair/rid/'NLTL';d.mkdir(parents=True)
+-    result={'status':'LIMIT_REACHED','stop_reason':'LIMIT_REACHED','operational_failure':{'status':'LIMIT_REACHED'}} if rid=='ONE' else {'status':'ACCEPTED','stop_reason':'REVIEWER_ACCEPTED'}
++    result={'status':failure_status,'stop_reason':failure_status,'operational_failure':{'status':failure_status}} if rid=='ONE' else {'status':'ACCEPTED','stop_reason':'REVIEWER_ACCEPTED'}
+     (d/'run.json').write_text(json.dumps(result));return 0
+    def close(pair):
+     receipt={'errors':[],'physical_calls':0};(pair/'dispatch_closed.json').write_text(json.dumps(receipt));return receipt

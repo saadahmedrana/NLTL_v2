@@ -1,7 +1,7 @@
 """Parsed conservative SPARQL analysis plus the locked engine's SHACL legality check.
 Warnings are not proof. No query binding or regulatory solution is invented here.
 """
-from rdflib import Variable
+from rdflib import Variable,URIRef,Literal,RDF,RDFS,OWL,Graph
 from rdflib.plugins.sparql import prepareQuery
 from rdflib.plugins.sparql.parser import parseQuery
 from rdflib.plugins.sparql.parserutils import CompValue
@@ -42,15 +42,23 @@ def bound(node):
  if 'p' in node:return bound(node['p'])
  return set()
 
-def analyze(c,query,*,scope='SHACL-SPARQL',slot='query',value_prebound=False,extravars=()):
+def analyze(c,query,*,scope='SHACL-SPARQL',slot='query',value_prebound=False,extravars=(),init_ns=None,engine_context_resolved=False):
  out=[];query_hash=digest(query);report=dict(query_sha256=query_hash,slot=slot,nested_selects=[],binding_warnings=[],limits=['Conservative RDFLib algebra analysis; OPTIONAL/EXISTS/aggregates/correlation are not fully proven.','Engine legality check mirrors pySHACL 0.31.0; its regex coverage limits are retained alongside parsed nested-SELECT inspection.'])
  def emit(check_id,message,expected,suggestion,diagnostic,*,warning=False,path='query',excerpt=None):
   out.append(finding(c,'SPARQL_STATIC_WARNING' if warning else 'SPARQL_ERROR',message,query if excerpt is None else excerpt,expected=expected,evidence='Parsed RDFLib SPARQL structure and locked pySHACL 0.31.0 SHACL pre-binding contract',suggestion=suggestion,location='sh:select '+slot+' '+path,diagnostic=diagnostic,contract_id=scope,obligation_id='sparql-execution',check_id=check_id+':'+slot,query_sha256=query_hash,assessment='STATIC_WARNING' if warning else 'CONFIRMED_CANDIDATE_QUERY_ERROR',confirmed=not warning,blocking=not warning))
  try:tree=parseQuery(query)
  except Exception as e:
   emit('parse','Embedded query does not parse','Executable SPARQL','Correct the exact parser diagnostic only.',type(e).__name__+': '+str(e));return out,report
- try:algebra=prepareQuery(query).algebra
+ try:algebra=prepareQuery(query,initNs=init_ns or {}).algebra
  except Exception as e:
+  # Only the supported locked-engine path has complete namespace provenance.
+  # Standalone/custom contexts retain uncertainty; never classify arbitrary
+  # translator/runtime exceptions as model defects based on text alone.
+  import re
+  if engine_context_resolved and re.fullmatch(r'Unknown namespace prefix : [^\s]*',str(e)):
+   report['query_context_error']=type(e).__name__+': '+str(e)
+   emit('missing_execution_prefix','Query prefix is undeclared in the resolved SHACL execution context','Explicit query PREFIX or applicable sh:prefixes/sh:declare for the existing evidenced namespace','Declare the already evidenced namespace in the query or applicable SHACL prefix declarations; Turtle @prefix alone does not declare a SPARQL-string prefix. Preserve IRIs, paths and regulatory logic.',report['query_context_error'])
+   return out,report
   # SHACL may supply prefix context absent from the standalone query string.
   # Translation failure after successful parsing is not automatically bad code.
   report['unresolved_static_context']=type(e).__name__+': '+str(e)
@@ -101,3 +109,141 @@ def analyze(c,query,*,scope='SHACL-SPARQL',slot='query',value_prebound=False,ext
   simple=not any(x.name in ['Union','ToMultiSet','LeftJoin','AggregateJoin','Builtin_EXISTS','Builtin_NOTEXISTS'] for _,x in walk(algebra))
   emit('unbound_'+node.name.lower()+':instance['+str(binding_index)+']',('Unbound '+('BIND' if node.name=='Extend' else 'FILTER')+' operand: ' if simple else 'Operand binding is not guaranteed in this branch: ')+','.join(sorted(missing)),'Bind every comparison operand in the scope that evaluates it','Inspect the parsed branch/local bindings. Bind source-backed operands inside the applicable branch or keep the filter in their established scope; do not substitute invented bindings. Validate on approved synthetic witnesses.',__import__('json').dumps(record),warning=True,path=path)
  return out,report
+
+
+def engine_query_context(graph, owner, query_node, query, ontology):
+ """Use the locked engine helper, including sh:prefixes, $PATH and prebinding.
+ Namespace fallback matches its empty-data runtime probe: RDFLib defaults, then
+ only missing ontology bindings. Turtle shape prefixes are not query prefixes.
+ No candidate code or schema graph is mutated.
+ """
+ from pyshacl.shapes_graph import ShapesGraph
+ from pyshacl.shape import Shape
+ copy=Graph()
+ for triple in graph:copy.add(triple)
+ for prefix,namespace in graph.namespaces():copy.bind(prefix,namespace)
+ sg=ShapesGraph(copy);path=copy.value(owner,__import__('rdflib').namespace.SH.path)
+ shape=Shape(sg,owner,p=path is not None,path=path)
+ helper=SPARQLQueryHelper(shape,query_node,query)
+ from rdflib.namespace import SH
+ prefix_roots=set(copy.objects(query_node,SH.prefixes))
+ if prefix_roots:
+  onts=set(copy.subjects(RDF.type,OWL.Ontology));ng=set(copy.objects(copy.identifier,SH.declare));global_declarations=set(ng)
+  for ont in onts:global_declarations.update(copy.objects(ont,SH.declare))
+  applicable=set()
+  for root in prefix_roots:
+   local=set(copy.objects(root,SH.declare))
+   applicable.update(local|ng if local and root in onts else local|global_declarations)
+  declared={}
+  for dec in applicable:
+   for prefix in copy.objects(dec,SH.prefix):
+    for ns in copy.objects(dec,SH.namespace):declared.setdefault(str(prefix),set()).add(str(ns))
+  if any(len(values)>1 for values in declared.values()):raise NotImplementedError('Ambiguous applicable SHACL prefix declarations: '+repr(declared))
+ helper.collect_prefixes()
+ _,text=helper.pre_bind_variables(URIRef('urn:nltlv2:static-focus'))
+ text=helper.apply_prefixes(text)
+ namespaces=dict(Graph().namespaces())
+ for prefix,namespace in ontology.namespaces():
+  if prefix not in namespaces:namespaces[prefix]=namespace
+ return text,namespaces
+
+
+def query_role_checks(c,query,schema,*,init_ns=None,slot='query',allowed=None):
+ """Resolve RDF roles from parsed algebra, never from matching local names.
+ Supported paths are inspected recursively. Dynamic predicates/negated paths
+ and role-bearing variable constants outside one BGP remain unresolved.
+ """
+ import json
+ from rdflib.paths import SequencePath,AlternativePath,InvPath,MulPath
+ out=[]
+ def emit(category,message,value,role,path,*,unresolved=False,expected='Declared '+ 'RDF role'):
+  out.append(finding(c,category,message,str(value),expected=expected,
+   evidence=json.dumps(dict(role=role,term=schema.terms.get(str(value)),namespace_environment={str(k):str(v) for k,v in (init_ns or {}).items()})),
+   suggestion='Resolve this exact RDF role against supplied declarations. Preserve obligations and numeric values; do not infer an alias, conversion or mapping.',
+   location='SPARQL '+slot+' '+path,confirmed=not unresolved,blocking=True,
+   contract_id='query-representation',obligation_id=role+':'+str(value),check_id=slot+':'+path,
+   query_sha256=digest(query),assessment='UNSUPPORTED_QUERY_ROLE' if unresolved else 'CONFIRMED_REPRESENTATION_ERROR'))
+ try:algebra=prepareQuery(query,initNs=init_ns or {}).algebra
+ except Exception:return out # analyze() retains the original translation diagnostic.
+ def role(value,kind,path):
+  if isinstance(value,Variable):return
+  if not isinstance(value,URIRef):
+   emit('TERM_KIND_ERROR','SPARQL '+kind+' role requires an IRI',value,kind,path);return
+  iri=str(value);term=schema.terms.get(iri,{})
+  builtin_properties={RDF.type,RDF.first,RDF.rest,RDF.value,RDFS.label,RDFS.comment,RDFS.subClassOf,RDFS.subPropertyOf,RDFS.domain,RDFS.range}
+  if kind=='predicate':valid=term.get('kind') in {'ObjectProperty','DatatypeProperty','QuantityProperty','Property'} or value in builtin_properties or (value,RDF.type,RDF.Property) in schema.graph
+  elif kind=='class':valid=term.get('kind')=='Class' or value==URIRef(schema.quantity_profile['quantity_class']) or (value,RDF.type,OWL.Class) in schema.graph or (value,RDF.type,RDFS.Class) in schema.graph
+  else:valid=iri in schema.units
+  if valid:return
+  known=iri in schema.canonical
+  emit('TERM_KIND_ERROR' if known else 'CANONICAL_IDENTIFIER_ERROR',
+   'SPARQL identifier has wrong '+kind+' role' if known else 'SPARQL '+kind+' identifier absent from supplied declarations',value,kind,path)
+ def predicates(value,path):
+  if isinstance(value,URIRef):role(value,'predicate',path);return
+  if isinstance(value,Variable):
+   emit('UNRESOLVED_CONTEXT','Dynamic SPARQL predicate role cannot be certified',value,'predicate',path,unresolved=True);return
+  if isinstance(value,(SequencePath,AlternativePath)):
+   for index,arg in enumerate(value.args):predicates(arg,path+'/'+str(index))
+  elif isinstance(value,InvPath):predicates(value.arg,path+'/inverse')
+  elif isinstance(value,MulPath):predicates(value.path,path+'/repeat')
+  else:emit('UNRESOLVED_CONTEXT','Unsupported SPARQL property path role',value,'predicate',path,unresolved=True)
+ unit=URIRef(schema.quantity_profile['unit_predicate']);all_triples=[]
+ for path,node in walk(algebra):
+  if node.name not in {'BGP','TriplesBlock'}:continue
+  triples=node.get('triples',[])
+  if node.name=='TriplesBlock':
+   triples=[tuple(row[i:i+3]) for row in triples for i in range(0,len(row),3)]
+  all_triples.extend(triples)
+  for i,(subject,predicate,obj) in enumerate(triples):
+   loc=path+'/triple/'+str(i);predicates(predicate,loc+'/predicate')
+   if predicate==RDF.type:role(obj,'class',loc+'/class')
+   if predicate==unit:role(obj,'unit',loc+'/unit')
+   if isinstance(predicate,SequencePath):
+    tail=predicate.args[-1]
+    if tail==unit:role(obj,'unit',loc+'/path-unit')
+    if tail==RDF.type:role(obj,'class',loc+'/path-class')
+   if isinstance(predicate,InvPath):
+    if predicate.arg==unit:role(subject,'unit',loc+'/inverse-unit')
+    if predicate.arg==RDF.type:role(subject,'class',loc+'/inverse-class')
+   term=schema.terms.get(str(predicate),{})
+   if term.get('kind') in {'QuantityProperty','ObjectProperty'} and isinstance(obj,Literal):
+    emit('TERM_KIND_ERROR','Object-valued SPARQL predicate compared with a literal',obj,'object',loc)
+   if term.get('kind')=='DatatypeProperty' and isinstance(obj,URIRef):
+    emit('TERM_KIND_ERROR','Literal-valued SPARQL predicate compared with an IRI',obj,'object',loc)
+   # Unit compatibility is established only for explicit quantity->unit joins
+   # in this BGP. Never mix similarly named variables from nested/UNION scopes.
+   if term.get('unitIri'):
+    for qs,qp,qo in triples:
+     if qs==obj and qp==unit and isinstance(qo,URIRef) and str(qo)!=term['unitIri']:
+      emit('UNIT_CONSISTENCY_ERROR','SPARQL quantity unit conflicts with declared numeric scale',qo,'unit',loc,expected=term['unitIri']+'; numeric reconciliation required, never rename the unit')
+  # Query-local unit/class variables are valid reads. Do not propagate them to
+  # another query scope or infer a constant's role from its local name.
+ # Retain the prior explicit-owner/path safeguard using resolved BGP terms.
+ # Branches, subqueries and OPTIONAL do not establish a single definite route.
+ complex_query=any(node.name in {'Union','ToMultiSet','LeftJoin','Builtin_EXISTS','Builtin_NOTEXISTS'} for _,node in walk(algebra))
+ if not complex_query:
+  routes={Variable('this'):()}
+  for _ in range(len(all_triples)+1):
+   changed=False
+   for subject,predicate,obj in all_triples:
+    if subject not in routes or not isinstance(predicate,URIRef):continue
+    route=routes[subject]+(str(predicate),)
+    if allowed and str(predicate) in allowed and allowed[str(predicate)] and route not in allowed[str(predicate)]:
+     emit('PATH_CONTRACT_ERROR','SPARQL path conflicts with explicit owner contract',predicate,'path','resolved-path',expected=json.dumps(allowed[str(predicate)]))
+    if isinstance(obj,Variable) and obj not in routes:routes[obj]=route;changed=True
+   if not changed:break
+  roles={obj:('unit' if predicate==unit else 'class') for _,predicate,obj in all_triples if predicate in {unit,RDF.type} and isinstance(obj,Variable)}
+  for path,node in walk(algebra):
+   if node.name=='Extend' and node.get('var') in roles and isinstance(node.get('expr'),(URIRef,Literal)):
+    role(node['expr'],roles[node['var']],path+'/binding')
+   if node.name=='RelationalExpression':
+    lhs=node.get('expr');rhs=node.get('other');values=rhs if isinstance(rhs,list) else [rhs]
+    if isinstance(lhs,Variable) and lhs in roles:
+     for value in values:
+      if isinstance(value,(URIRef,Literal)):role(value,roles[lhs],path+'/comparison')
+    if isinstance(rhs,Variable) and rhs in roles and isinstance(lhs,(URIRef,Literal)):role(lhs,roles[rhs],path+'/comparison')
+ # Binding a predicate via VALUES/BIND or comparing role variables in complex
+ # scopes is valid SPARQL, but needs explicit resolution instead of certification.
+ elif any(isinstance(obj,Variable) and predicate in {unit,RDF.type} for _,predicate,obj in all_triples) and any(node.name in {'RelationalExpression','values','Extend'} for _,node in walk(algebra)):
+  emit('UNRESOLVED_CONTEXT','Role-bearing variables in complex query scopes require reconciliation','query-local variables','role','complex-scope',unresolved=True)
+ return list({f.key:f for f in out}.values())

@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\n# Shape enforcing the bridge‑wing requirement for Category A and B ships built on/after 1 January 2017\n:nlBridgeWingSafetyShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Bridge wings must be enclosed or designed to protect navigational equipment and operating personnel for Category A or B ships constructed on or after 2017‑01‑01.\" ;\n        sh:select \"\"\"\n            SELECT $this (COUNT(*) AS ?violations) WHERE {\n                $this nltl:shipCategory ?cat .\n                FILTER ( ?cat = nltl:polarShipCategoryA || ?cat = nltl:polarShipCategoryB )\n                $this nltl:constructionDate ?date .\n                FILTER ( ?date >= \"2017-01-01\"^^xsd:date )\n                FILTER NOT EXISTS { $this nltl:bridgeWingsEnclosed true }\n                FILTER NOT EXISTS { $this nltl:bridgeWingProtectionDesignStatus true }\n            } GROUP BY $this HAVING (COUNT(*) > 0)\n        \"\"\" ;\n    ] .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 24022,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 23360,
+      "input_tokens_per_turn": [
+        24022
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 1780,
+    "output_tokens_details": {
+      "reasoning_tokens": 1420,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        1780
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 25802
+  },
+  "provider_response": {
+    "id": "resp_9ea40b41b6b6b293",
+    "created_at": 1795860850,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_876859af0e6fa500",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to generate SHACL shapes representing the requirement: bridge wings must be enclosed or designed to protect equipment for category A & B ships constructed on/after 1 Jan 2017.\n\nWe have ontology terms: bridgeWingsEnclosed (boolean), bridgeWingProtectionDesignStatus (boolean). Probably need shape enforcing that for ships with shipCategory in {Category A, Category B} and constructionDate >= 2017-01-01, the boolean must be true. Also need target class ship (owner). Since admission says target_owner is ship, and owners for these properties are ship.\n\nWe must not invent selectors. However we have explicit owner mapping: owners for bridgeWingsEnclosed and bridgeWingProtectionDesignStatus are ship. So shape target is ship.\n\nWe need to include both properties? The requirement says bridge wings shall be enclosed or designed to protect navigational equipment and operating personnel. There are two boolean properties: bridgeWingsEnclosed (enclosed) and bridgeWingProtectionDesignStatus (protect equipment). Requirement says \"enclosed OR designed to protect\". So it's an OR condition: either bridgeWingsEnclosed = true OR bridgeWingProtectionDesignStatus = true. SHACL can express via sh:or.\n\nAlso need applicability conditions: shipCategory is Category A or B, constructionDate >= 2017-01-01.\n\nSo shape with sh:targetClass ship, sh:rule? Or sh:property with sh:or? The applicability constraints could be expressed via sh:condition with sh:and? SHACL has sh:or, sh:and, sh:if? Actually SHACL 1.0 includes sh:or for property shapes, but we need to apply shape only when conditions met. Use sh:property with sh:path ...? Better: Use sh:targetClass ship, then sh:property with sh:path bridgeWingsEnclosed, sh:or? Possibly define a sh:property with sh:path bridgeWingsEnclosed, sh:or of two property shapes? Simpler: Use sh:or at node shape level: either satisfied that bridgeWingsEnclosed true OR bridgeWingProtectionDesignStatus true. Use sh:property shapes each with sh:path and sh:hasValue true, and combine with sh:or.\n\nBut need to condition on shipCategory and constructionDate. SHACL can use sh:targetClass with sh:property but we need to make the shape active only when those conditions true. Use sh:if? There is sh:condition (sh:if?) Not standard? In SHACL-SPARQL we could use a sh:sparql constraint with a FILTER. Simpler: use sh:property with sh:path shipCategory, sh:hasValue Category A or B, and sh:property with constructionDate datatype xsd:date, with sh:minInclusive \"2017-01-01\". But we need to make the OR condition apply only when these hold. Could combine them all with sh:and in the shape: shape has sh:property for category and date as value constraints, and also an sh:or for the two other properties. However that would require all property constraints to be satisfied: category must be A or B (but we need both possibly? Actually shipCategory should be either A or B, not both). So need sh:or for category as well? shipCategory has RDF value equal to one of the individuals. Use sh:in with list of those IRIs. Use sh:in.\n\nThus shape: sh:targetClass ship; sh:property [sh:path shipCategory; sh:in (CategoryA CategoryB);] and sh:property for constructionDate with sh:minInclusive \"2017-01-01\"^^xsd:date; then sh:or ( [sh:property [sh:path bridgeWingsEnclosed; sh:hasValue true;]] [sh:property [sh:path bridgeWingProtectionDesignStatus; sh:hasValue true;]] ).\n\nBut sh:or expects an array of shapes, each can be a property shape? Actually sh:or expects an RDF list of shapes. So we can embed node shapes condition that require either property true. Simpler: use sh:sparql constraint:\n\nSELECT $this WHERE {\n  $this nltl:shipCategory ?cat .\n  FILTER(?cat = nltl:polarShipCategoryA || ?cat = nltl:polarShipCategoryB)\n  $this nltl:constructionDate ?date .\n  FILTER(?date >= \"2017-01-01\"^^xsd:date)\n  FILTER NOT EXISTS {\n    $this nltl:bridgeWingsEnclosed true .\n  }\n  FILTER NOT EXISTS {\n    $this nltl:bridgeWingProtectionDesignStatus true .\n  }\n}\n\nIf query returns node, then violation. That's typical. Use sh:sparql where machine?\n\nWe'll construct SHACL shape with sh:sparql property: sh:message etc.\n\nWe must use full IRIs. Define prefix nltl: <https://w3id.org/nltl/vocab#>. Use xsd.\n\nThus produce Turtle.\n\nWe must include <BEGIN_SHACL> and <END_SHACL>. Provide complete graph.\n\nInclude shape IRI e.g., :BridgeWingSafetyShape.\n\nAdd prefixes.\n\nImplement as:\n\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\n:nlBridgeWingSafetyShape a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Bridge wings must be enclosed or protected for Category A/B ships constructed on or after 2017-01-01.\" ;\n        sh:select \"\"\"\n            SELECT $this (COUNT(*) AS ?violations) WHERE {\n                $this nltl:shipCategory ?cat .\n                FILTER(?cat = nltl:polarShipCategoryA || ?cat = nltl:polarShipCategoryB)\n                $this nltl:constructionDate ?date .\n                FILTER(?date >= \"2017-01-01\"^^xsd:date)\n                FILTER NOT EXISTS { $this nltl:bridgeWingsEnclosed true }\n                FILTER NOT EXISTS { $this nltl:bridgeWingProtectionDesignStatus true }\n            } GROUP BY $this HAVING (COUNT(*) > 0)\n        \"\"\" ;\n    ] .\n\nThat's sufficient.\n\nWe need to ensure using correct boolean literal: true is xsd:boolean literal: true^^xsd:boolean or just true.\n\nIn SPARQL, true is boolean literal.\n\nThus final output.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_8aed0a6e78a95429",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\n# Shape enforcing the bridge‑wing requirement for Category A and B ships built on/after 1 January 2017\n:nlBridgeWingSafetyShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"Bridge wings must be enclosed or designed to protect navigational equipment and operating personnel for Category A or B ships constructed on or after 2017‑01‑01.\" ;\n        sh:select \"\"\"\n            SELECT $this (COUNT(*) AS ?violations) WHERE {\n                $this nltl:shipCategory ?cat .\n                FILTER ( ?cat = nltl:polarShipCategoryA || ?cat = nltl:polarShipCategoryB )\n                $this nltl:constructionDate ?date .\n                FILTER ( ?date >= \"2017-01-01\"^^xsd:date )\n                FILTER NOT EXISTS { $this nltl:bridgeWingsEnclosed true }\n                FILTER NOT EXISTS { $this nltl:bridgeWingProtectionDesignStatus true }\n            } GROUP BY $this HAVING (COUNT(*) > 0)\n        \"\"\" ;\n    ] .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 24022,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 23360,
+        "input_tokens_per_turn": [
+          24022
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 1780,
+      "output_tokens_details": {
+        "reasoning_tokens": 1420,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          1780
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 25802
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 10.38304991699988,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 23948,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 40972,
+    "input_plus_output_lower_bound": 39948,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 83920,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 24022,
+    "actual_input_minus_content_tokens": 74
+  }
+}

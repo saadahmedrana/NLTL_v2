@@ -1,0 +1,117 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex:   <http://example.org/shapes#> .
+
+# -----------------------------------------------------------------
+# Shape for QUDT QuantityValue (propeller pitch values)
+# -----------------------------------------------------------------
+ex:QuantityShape
+    a sh:NodeShape ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "A propeller pitch quantity must have exactly one numeric decimal value." ;
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:hasValue unit:M ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "A propeller pitch quantity must be expressed in metres (unit M)." ;
+    ] .
+
+# -----------------------------------------------------------------
+# Shape that captures the requirement TRF‑084 for ships
+# -----------------------------------------------------------------
+ex:ShipShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:ship ;
+    # pitchValueKnown – true if the pitch at MCR bollard is known
+    sh:property [
+        sh:path nltl:pitchValueKnown ;
+        sh:datatype xsd:boolean ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "The boolean property pitchValueKnown must be present exactly once for each ship." ;
+    ] ;
+    # Propeller pitch at MCR (bollard condition)
+    sh:property [
+        sh:path nltl:propellerPitchAtMcrBollard ;
+        sh:node ex:QuantityShape ;
+        sh:message "If supplied, the propeller pitch at MCR (bollard) must be a QUDT QuantityValue." ;
+    ] ;
+    # Propeller pitch at MCR (free‑running condition)
+    sh:property [
+        sh:path nltl:propellerPitchAtMcrFreeRunning ;
+        sh:node ex:QuantityShape ;
+        sh:message "If supplied, the propeller pitch at MCR (free‑running) must be a QUDT QuantityValue." ;
+    ] ;
+    # -----------------------------------------------------------------
+    # SPARQL constraint: when the pitch is *not* known, the bollard pitch
+    # must equal 0.7 × the free‑running pitch (both expressed in metres).
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "When pitchValueKnown is false, the bollard pitch must equal 0.7 × the free‑running pitch (both in metres)." ;
+        sh:select """
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+
+            SELECT $this WHERE {
+                $this nltl:pitchValueKnown false .
+
+                # both pitch quantities must be present
+                $this nltl:propellerPitchAtMcrBollard ?bollardQV .
+                $this nltl:propellerPitchAtMcrFreeRunning ?freeQV .
+
+                ?bollardQV qudt:numericValue ?bollardVal .
+                ?freeQV    qudt:numericValue ?freeVal .
+
+                # arithmetic check
+                FILTER ( ?bollardVal != (0.7 * ?freeVal) )
+            }
+        """ ;
+    ] ;
+    # -----------------------------------------------------------------
+    # SPARQL constraint: when pitchValueKnown is false, both pitch values
+    # must be provided (i.e., neither may be missing).
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "When pitchValueKnown is false, both bollard and free‑running propeller pitch values must be provided." ;
+        sh:select """
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+
+            SELECT $this WHERE {
+                {
+                    $this nltl:pitchValueKnown false .
+                    FILTER NOT EXISTS { $this nltl:propellerPitchAtMcrBollard ?b . }
+                }
+                UNION
+                {
+                    $this nltl:pitchValueKnown false .
+                    FILTER NOT EXISTS { $this nltl:propellerPitchAtMcrFreeRunning ?f . }
+                }
+            }
+        """ ;
+    ] ;
+    # -----------------------------------------------------------------
+    # SPARQL constraint: when pitchValueKnown is true, the bollard pitch must be provided.
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "When pitchValueKnown is true, the bollard propeller pitch (nltl:propellerPitchAtMcrBollard) must be provided." ;
+        sh:select """
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+            SELECT $this WHERE {
+                $this nltl:pitchValueKnown true .
+                FILTER NOT EXISTS { $this nltl:propellerPitchAtMcrBollard ?b . }
+            }
+        """ ;
+    ] .

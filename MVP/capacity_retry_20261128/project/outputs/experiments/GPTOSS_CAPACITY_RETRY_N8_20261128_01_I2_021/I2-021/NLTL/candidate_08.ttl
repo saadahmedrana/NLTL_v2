@@ -1,0 +1,63 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix vocab: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+
+# Declare the predicates used in the SPARQL constraint
+vocab:hasPlating a rdf:Property .
+vocab:thickness a rdf:Property .
+vocab:iceLoadRequiredNetPlateThickness a rdf:Property .
+vocab:corrosionAbrasionAllowance a rdf:Property .
+qudt:numericValue a rdf:Property .
+qudt:unit a rdf:Property .
+
+# Shape enforcing I2.4.1 – required minimum shell plate thickness
+vocab:I2_4_1_Shape
+    a sh:NodeShape ;
+    sh:targetClass vocab:ship ;
+    sh:message "Shell plate thickness must be at least the sum of the ice‑load net thickness and the corrosion/abrasion allowance (both in mm)." ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Thickness (t) is less than the required minimum (tnet + ts)." ;
+        sh:prefixes [
+            sh:declare [ sh:prefix "vocab" ; sh:namespace "https://w3id.org/nltl/vocab#" ] ;
+            sh:declare [ sh:prefix "qudt"  ; sh:namespace "http://qudt.org/schema/qudt#" ] ;
+            sh:declare [ sh:prefix "unit"  ; sh:namespace "http://qudt.org/vocab/unit#" ] ;
+            sh:declare [ sh:prefix "xsd"   ; sh:namespace "http://www.w3.org/2001/XMLSchema#" ]
+        ] ;
+        sh:declare (
+            [ sh:predicate vocab:hasPlating ]
+            [ sh:predicate vocab:thickness ]
+            [ sh:predicate vocab:iceLoadRequiredNetPlateThickness ]
+            [ sh:predicate vocab:corrosionAbrasionAllowance ]
+            [ sh:predicate qudt:numericValue ]
+            [ sh:predicate qudt:unit ]
+        ) ;
+        sh:select """
+            SELECT $this (?t AS ?offendingValue)
+            WHERE {
+                # each ship must have plating; traverse to the relevant plating instance
+                $this vocab:hasPlating ?plating .
+
+                # retrieve the three quantities associated with the plating
+                ?plating vocab:thickness               ?t .
+                ?plating vocab:iceLoadRequiredNetPlateThickness ?tnet .
+                ?plating vocab:corrosionAbrasionAllowance      ?ts .
+
+                # numeric values
+                ?t    qudt:numericValue ?tNum .
+                ?tnet qudt:numericValue ?tnetNum .
+                ?ts   qudt:numericValue ?tsNum .
+
+                # enforce that all three quantities are expressed in millimetres
+                ?t    qudt:unit unit:MilliM .
+                ?tnet qudt:unit unit:MilliM .
+                ?ts   qudt:unit unit:MilliM .
+
+                # violation condition: measured thickness smaller than required minimum
+                FILTER ( ?tNum < ( ?tnetNum + ?tsNum ) )
+            }
+        """ ;
+    ] .

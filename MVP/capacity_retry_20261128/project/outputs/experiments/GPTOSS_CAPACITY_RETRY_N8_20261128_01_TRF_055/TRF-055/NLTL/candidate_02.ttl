@@ -1,0 +1,150 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+# Shape representing the obligations of clause 4.5.3 (TRF‑055) for narrow deck strips
+nltl:NarrowDeckStripComplianceShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:narrowDeckStrip ;
+    
+    # The strip must be abreast of a hatch (as stated in the clause)
+    sh:property [
+        sh:path nltl:abreastOfHatch ;
+        sh:hasValue true ;
+        sh:message "Narrow deck strip must be abreast of a hatch (TRF‑055 4.5.3)." ;
+    ] ;
+    
+    # The strip must serve as an ice stringer (as stated in the clause)
+    sh:property [
+        sh:path nltl:servesAsIceStringer ;
+        sh:hasValue true ;
+        sh:message "Narrow deck strip must serve as an ice stringer (TRF‑055 4.5.3)." ;
+    ] ;
+    
+    # Required section modulus (the reference value from 4.5.1)
+    sh:property [
+        sh:path nltl:requiredSectionModulus ;
+        sh:class qudt:QuantityValue ;
+        sh:minCount 1 ;
+        sh:message "Required section modulus must be supplied (TRF‑055 4.5.1)." ;
+    ] ;
+    
+    # Actual section modulus (the design/resulting value)
+    sh:property [
+        sh:path nltl:actualSectionModulus ;
+        sh:class qudt:QuantityValue ;
+        sh:minCount 1 ;
+        sh:message "Actual section modulus must be supplied (TRF‑055 4.5.1)." ;
+    ] ;
+    
+    # Required shear area (the reference value from 4.5.2)
+    sh:property [
+        sh:path nltl:requiredShearArea ;
+        sh:class qudt:QuantityValue ;
+        sh:minCount 1 ;
+        sh:message "Required shear area must be supplied (TRF‑055 4.5.2)." ;
+    ] ;
+    
+    # Actual shear area (the design/resulting value)
+    sh:property [
+        sh:path nltl:actualShearArea ;
+        sh:class qudt:QuantityValue ;
+        sh:minCount 1 ;
+        sh:message "Actual shear area must be supplied (TRF‑055 4.5.2)." ;
+    ] ;
+    
+    # Comparative constraint – actual section modulus shall be at least the required value
+    sh:property [
+        sh:path nltl:requiredSectionModulus ;
+        sh:lessThanOrEquals nltl:actualSectionModulus ;
+        sh:message "Actual section modulus must be greater than or equal to the required value (TRF‑055 4.5.1)." ;
+    ] ;
+    
+    # Comparative constraint – actual shear area shall be at least the required value
+    sh:property [
+        sh:path nltl:requiredShearArea ;
+        sh:lessThanOrEquals nltl:actualShearArea ;
+        sh:message "Actual shear area must be greater than or equal to the required value (TRF‑055 4.5.2)." ;
+    ] ;
+    
+    # Flag indicating a very long hatch opening (more than B/2) – used for the exception clause
+    sh:property [
+        sh:path nltl:veryLongHatchOpening ;
+        sh:datatype xsd:boolean ;
+        sh:message "Indicates whether the hatch opening is classified as very long (TRF‑055 4.5.3)." ;
+    ] ;
+    
+    # When a very long hatch is present, the classification society may allow a reduced line‑load product.
+    # The flag showing that such a reduced line‑load has been approved.
+    sh:property [
+        sh:path nltl:reducedLineLoadApprovedByClassificationSociety ;
+        sh:datatype xsd:boolean ;
+        sh:message "Flag stating that a reduced line‑load has been approved by the classification society (TRF‑055 4.5.3)." ;
+    ] ;
+    
+    # The reduced line‑load value itself (units are kN / m per the ontology)
+    sh:property [
+        sh:path nltl:permittedReducedLineLoad ;
+        sh:class qudt:QuantityValue ;
+        sh:message "Reduced line‑load value supplied (TRF‑055 4.5.3)." ;
+    ] ;
+    
+    # ----------------------------------------------------------------------
+    # Ambiguity note – the clause permits the product p·h to be < 0.15
+    # but not < 0.10 when the hatch is very long.  The exact unit handling
+    # (MN / m versus kN / m) and the arithmetic relationship between the
+    # quantities p (design line load) and h (hatch opening length) are not
+    # expressed in the current ontology.  Therefore the shape records the
+    # ambiguity rather than imposing a numeric range.
+    # ----------------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message """ 
+            When nltl:veryLongHatchOpening is true, the regulation permits the 
+            product p·h to be between 0.10 and 0.15 (unit‑unspecified). Because 
+            the ontology does not define a calculated product property nor a 
+            clear unit conversion, this numeric bound is recorded as ambiguous 
+            and no hard constraint is enforced. 
+            """ ;
+        sh:prefixes [
+            sh:declare [ sh:prefix "nltl" ; sh:namespace "https://w3id.org/nltl/vocab#" ] ;
+            sh:declare [ sh:prefix "xsd"  ; sh:namespace "http://www.w3.org/2001/XMLSchema#" ] ;
+        ] ;
+        # Diagnostic: nodes with veryLongHatchOpening true but no permittedReducedLineLoad
+        sh:select """ 
+            SELECT $this (COUNT(?val) AS ?count) WHERE { 
+              $this nltl:veryLongHatchOpening true . 
+              OPTIONAL { $this nltl:permittedReducedLineLoad ?val . } 
+            } GROUP BY $this 
+            HAVING ( ?count = 0 )
+            """ ;
+    ] ;
+    
+    # --------------------------------------------------------------
+    # Enforce quantitative exception for very long hatch openings:
+    # product of designLineLoad (kN/m) and hatchOpeningLength (m) must be
+    # within [0.10, 0.15] (unit‑unspecified). The check runs only when
+    # veryLongHatchOpening is true.
+    # --------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "For very long hatch openings, the product of designLineLoad and hatchOpeningLength must be between 0.10 and 0.15 (TRF‑055 4.5.3)." ;
+        sh:prefixes [
+            sh:declare [ sh:prefix "nltl" ; sh:namespace "https://w3id.org/nltl/vocab#" ] ;
+            sh:declare [ sh:prefix "qudt" ; sh:namespace "http://qudt.org/schema/qudt/" ] ;
+            sh:declare [ sh:prefix "xsd"  ; sh:namespace "http://www.w3.org/2001/XMLSchema#" ] ;
+        ] ;
+        sh:select """ 
+            SELECT $this ( ?product AS ?value ) WHERE {
+                $this nltl:veryLongHatchOpening true .
+                $this nltl:designLineLoad ?dlQV .
+                $this nltl:hatchOpeningLength ?hlQV .
+                ?dlQV qudt:numericValue ?dl .
+                ?hlQV qudt:numericValue ?hl .
+                BIND ( ?dl * ?hl AS ?product ) .
+                FILTER ( ?product > 0.15 || ?product < 0.10 )
+            }
+            """ ;
+    ] .

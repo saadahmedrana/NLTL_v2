@@ -1,0 +1,74 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ns: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix ex: <https://example.org/shapes#> .
+
+# -----------------------------------------------------------------
+# Shape enforcing that a structural member spanning several hull areas
+# must use the largest hull‑area factor for its scantling determination.
+# -----------------------------------------------------------------
+
+ex:StructuralMemberHullAreaFactorShape
+    a sh:NodeShape ;
+    sh:targetClass ns:structuralMember ;
+    rdfs:label "Structural member – largest hull area factor selection" ;
+    sh:message "StructuralMember must have a selectedHullAreaFactor equal to the maximum hullAreaFactor of the hull areas it spans." .
+
+# ---- existence of a selected hull‑area factor (quantity value) -----------------
+
+ex:SelectedHullAreaFactorExistence
+    a sh:PropertyShape ;
+    sh:path ns:selectedHullAreaFactor ;
+    sh:minCount 1 ;
+    sh:nodeKind sh:IRI ;                     # points to a QUDT QuantityValue
+    sh:message "A structural member must have a selectedHullAreaFactor (QuantityValue)." ;
+    sh:qualifiedValueShape [
+        a sh:NodeShape ;
+        sh:property [
+            a sh:PropertyShape ;
+            sh:path qudt:numericValue ;
+            sh:datatype xsd:decimal ;
+            sh:minCount 1 ;
+        ] ;
+        sh:property [
+            a sh:PropertyShape ;
+            sh:path qudt:unit ;
+            sh:hasValue qudt:UNITLESS ;
+        ]
+    ] ;
+    sh:group ex:StructuralMemberHullAreaFactorShape .
+
+# ---- SPARQL constraint: selected factor must be the maximum of spanned factors ----
+
+ex:SelectedHullAreaFactorIsMaximum
+    a sh:SPARQLConstraint ;
+    sh:select """
+        SELECT $this
+        WHERE {
+            # the selected factor quantity
+            $this ns:selectedHullAreaFactor ?selQV .
+            ?selQV qudt:numericValue ?selNum .
+            ?selQV qudt:unit qudt:UNITLESS .
+
+            # compute the maximum numeric hull‑area factor among all spanned areas
+            {
+                SELECT (MAX(?areaNum) AS ?maxNum)
+                WHERE {
+                    $this ns:hasSpannedHullArea ?area .
+                    ?area ns:hullAreaFactor ?areaQV .
+                    ?areaQV qudt:numericValue ?areaNum .
+                    ?areaQV qudt:unit qudt:UNITLESS .
+                }
+            }
+
+            # if there is no spanned hull area, the requirement does not apply;
+            # the FILTER below will simply be false because ?maxNum will be unbound.
+            FILTER (BOUND(?maxNum) && (?selNum != ?maxNum))
+        }
+    """ ;
+    sh:message "The selectedHullAreaFactor for the structural member is not equal to the largest hullAreaFactor of the hull areas it spans." ;
+    sh:group ex:StructuralMemberHullAreaFactorShape ;
+    sh:severity sh:Violation .

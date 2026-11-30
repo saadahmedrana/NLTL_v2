@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix unit: <http://qudt.org/vocab/unit#> .\n\n# Shape for the Non‑Bow ice load calculation case (I2‑017) – applied to ships\nnltl:NonBowIceLoadCalculationCaseShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n\n    # Presence of the non‑bow ice force (FNonBow) via the owned calculation case\n    sh:property [\n        sh:path ( nltl:hasNonBowIceLoadCalculationCase nltl:nonBowIceForce ) ;\n        sh:class qudt:QuantityValue ;\n        sh:minCount 1 ;\n        sh:message \"Non‑bow ice force (FNonBow) must be present and a QuantityValue node.\" ;\n    ] ;\n\n    # Presence of the non‑bow ice line load (QNonBow) via the owned calculation case\n    sh:property [\n        sh:path ( nltl:hasNonBowIceLoadCalculationCase nltl:nonBowIceLineLoad ) ;\n        sh:class qudt:QuantityValue ;\n        sh:minCount 1 ;\n        sh:message \"Non‑bow ice line load (QNonBow) must be present and a QuantityValue node.\" ;\n    ] ;\n\n    # SPARQL constraint enforcing FNonBow = 0.36 * CFC * DF\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"FNonBow must equal 0.36 × CFC × DF (I2‑017 clause (a)).\" ;\n        sh:select \"\"\"\n            SELECT $this\n            WHERE {\n                $this nltl:hasNonBowIceLoadCalculationCase ?calc .\n                ?calc nltl:nonBowIceForce ?F .\n                ?calc nltl:shipDisplacementFactor ?DF .\n\n                $this nltl:hasTableLookupCase ?lookup .\n                ?lookup nltl:crushingFailureClassFactor ?CFC .\n\n                FILTER ( ?F != (0.36 * ?CFC * ?DF) )\n            }\n        \"\"\" ;\n    ] ;\n\n    # SPARQL constraint enforcing QNonBow = 0.639 * (FNonBow)^0.61 * CFD\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"QNonBow must equal 0.639 × (FNonBow)^0.61 × CFD (I2‑017 clause (b)).\" ;\n        sh:select \"\"\"\n            SELECT $this\n            WHERE {\n                $this nltl:hasNonBowIceLoadCalculationCase ?calc .\n                ?calc nltl:nonBowIceForce ?F .\n                ?calc nltl:nonBowIceLineLoad ?Q .\n\n                $this nltl:hasTableLookupCase ?lookup .\n                ?lookup nltl:loadPatchDimensionClassFactor ?CFD .\n\n                FILTER ( ?Q != (0.639 * pow(?F, 0.61) * ?CFD) )\n            }\n        \"\"\" ;\n    ] .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 35766,
+    "input_tokens_details": {
+      "cached_tokens": 416,
+      "cache_write_tokens": 35344,
+      "input_tokens_per_turn": [
+        35766
+      ],
+      "cached_tokens_per_turn": [
+        416
+      ]
+    },
+    "output_tokens": 1997,
+    "output_tokens_details": {
+      "reasoning_tokens": 1200,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        1997
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 37763
+  },
+  "provider_response": {
+    "id": "resp_b0c4997eb6d24044",
+    "created_at": 1795852985,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_84916fd76a72f82e",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to apply reviewer feedback to previous_candidate. The feedback points out issues:\n\n1. Admission scope: shape should target ship, not nonBowIceLoadCalculationCase. So change sh:targetClass to nltl:ship (or full IRI). Also property paths should be via ownership: nltl:hasNonBowIceLoadCalculationCase / nltl:nonBowIceForce etc. But they suggest rewrite paths in constraints, not necessarily properties; but property constraints can remain as direct on calculation case? Since shape now targets ship, property constraints should refer to paths through hasNonBowIceLoadCalculationCase to the properties.\n\nOption: keep sh:property with path that goes through the relationship to the quantity. For minCount constraints, we can define path as [nltl:hasNonBowIceLoadCalculationCase]/nltl:nonBowIceForce. In SHACL, you can use sh:path as a sequence using list of predicates. Use sh:property with sh:path (nltl:hasNonBowIceLoadCalculationCase / nltl:nonBowIceForce). Similarly for line load.\n\n2. Object-valued properties: replace sh:datatype with sh:class qudt:QuantityValue.\n\n3. SPARQL constraints need to start from $ship variable? In SHACL, $this refers to the focus node (the ship). So we use $this as ship. Use property traversal as above.\n\n4. Ensure dot before FILTER and proper syntax.\n\nAlso need to resolve path contract errors for the first constraint: originally referenced crushingFailureClassFactor and shipDisplacementFactor via direct on $this (ship). But those properties belong to calculation case? According to termOwners mapping: crushingFailureClassFactor is owned by tableLookupCase, but used in formulas? In context, the formula uses CFC (crushing failure class factor) which is from table lookup case, not directly from ship. In the earlier shape they had $this nltl:crushingFailureClassFactor ?CFC . But that violates contract: crushingFailureClassFactor owned by tableLookupCase, not ship. Therefore path should be ship -> hasTableLookupCase -> crushingFailureClassFactor. So update SPARQL query accordingly.\n\nSimilarly, shipDisplacementFactor is owned by nonBowIceLoadCalculationCase (as per termOwners). So need ship -> hasNonBowIceLoadCalculationCase -> shipDisplacementFactor.\n\nThe formula also uses CFD (loadPatchDimensionClassFactor) owned by tableLookupCase; in second constraint, they retrieve via lookup case but they also need correct path.\n\nThus rewrite both constraints.\n\nFirst constraint: compute F = 0.36*CFC*DF.\n\nWe need to get CFC from lookup case. Use $this nltl:hasTableLookupCase ?lookup . ?lookup nltl:crushingFailureClassFactor ?CFC . Also get DF from calculation case: $this nltl:hasNonBowIceLoadCalculationCase ?calc . ?calc nltl:shipDisplacementFactor ?DF . Also get F from calc: ?calc nltl:nonBowIceForce ?F . Then validate.\n\nSecond constraint: Q = 0.639*F^0.61*CFD.\n\nWe need CFD from lookup case (loadPatchDimensionClassFactor). Use same $lookup.\n\nThus both constraints use $this as ship.\n\nNow property constraints: For presence of force and line load (minCount). Since they are now on calc case, we can enforce existence via path through ship. For ship we need at least one calculation case with these properties. Use sh:minCount = 1 for each path.\n\nPotentially also enforce existence of hasNonBowIceLoadCalculationCase and hasTableLookupCase? Not required but could.\n\nImplement shape accordingly.\n\nAlso adjust prefixes? Already defined.\n\nMake sure to use proper SPARQL select variable $this is okay.\n\nConstruct query[0] and query[1] as separate sh:sparql constraints.\n\nAdd period before FILTER line.\n\nNow produce final Turtle.\n\nEdge cases: The ship may have multiple calculation cases; constraints apply to each? But using $this ship, will compare with any matching? If multiple, then any violation will be flagged.\n\nWrite queries like:\n\nSELECT $this WHERE {\n  $this nltl:hasNonBowIceLoadCalculationCase ?calc .\n  ?calc nltl:nonBowIceForce ?F .\n  $this nltl:hasTableLookupCase ?lookup .\n  ?lookup nltl:crushingFailureClassFactor ?CFC .\n  ?calc nltl:shipDisplacementFactor ?DF .\n  FILTER ( ?F != (0.36 * ?CFC * ?DF) )\n}\n\nSecond:\n\nSELECT $this WHERE {\n  $this nltl:hasNonBowIceLoadCalculationCase ?calc .\n  ?calc nltl:nonBowIceForce ?F .\n  ?calc nltl:nonBowIceLineLoad ?Q .\n  $this nltl:hasTableLookupCase ?lookup .\n  ?lookup nltl:loadPatchDimensionClassFactor ?CFD .\n  FILTER ( ?Q != (0.639 * pow(?F, 0.61) * ?CFD) )\n}\n\nNow property constraints:\n\nsh:property [\n  sh:path (nltl:hasNonBowIceLoadCalculationCase nltl:nonBowIceForce) ;\n  sh:class qudt:QuantityValue ;\n  sh:minCount 1 ;\n  sh:message \"Non-bow ice force (FNonBow) must be present and a QuantityValue node.\"\n] ;\n\nSimilarly for line load.\n\nMake sure proper syntax for path list: Use rdf:list notation: ( nltl:hasNonBowIceLoadCalculationCase nltl:nonBowIceForce ). In Turtle with parentheses.\n\nNow final output.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_bb3c64f70a03d061",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix unit: <http://qudt.org/vocab/unit#> .\n\n# Shape for the Non‑Bow ice load calculation case (I2‑017) – applied to ships\nnltl:NonBowIceLoadCalculationCaseShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n\n    # Presence of the non‑bow ice force (FNonBow) via the owned calculation case\n    sh:property [\n        sh:path ( nltl:hasNonBowIceLoadCalculationCase nltl:nonBowIceForce ) ;\n        sh:class qudt:QuantityValue ;\n        sh:minCount 1 ;\n        sh:message \"Non‑bow ice force (FNonBow) must be present and a QuantityValue node.\" ;\n    ] ;\n\n    # Presence of the non‑bow ice line load (QNonBow) via the owned calculation case\n    sh:property [\n        sh:path ( nltl:hasNonBowIceLoadCalculationCase nltl:nonBowIceLineLoad ) ;\n        sh:class qudt:QuantityValue ;\n        sh:minCount 1 ;\n        sh:message \"Non‑bow ice line load (QNonBow) must be present and a QuantityValue node.\" ;\n    ] ;\n\n    # SPARQL constraint enforcing FNonBow = 0.36 * CFC * DF\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"FNonBow must equal 0.36 × CFC × DF (I2‑017 clause (a)).\" ;\n        sh:select \"\"\"\n            SELECT $this\n            WHERE {\n                $this nltl:hasNonBowIceLoadCalculationCase ?calc .\n                ?calc nltl:nonBowIceForce ?F .\n                ?calc nltl:shipDisplacementFactor ?DF .\n\n                $this nltl:hasTableLookupCase ?lookup .\n                ?lookup nltl:crushingFailureClassFactor ?CFC .\n\n                FILTER ( ?F != (0.36 * ?CFC * ?DF) )\n            }\n        \"\"\" ;\n    ] ;\n\n    # SPARQL constraint enforcing QNonBow = 0.639 * (FNonBow)^0.61 * CFD\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:message \"QNonBow must equal 0.639 × (FNonBow)^0.61 × CFD (I2‑017 clause (b)).\" ;\n        sh:select \"\"\"\n            SELECT $this\n            WHERE {\n                $this nltl:hasNonBowIceLoadCalculationCase ?calc .\n                ?calc nltl:nonBowIceForce ?F .\n                ?calc nltl:nonBowIceLineLoad ?Q .\n\n                $this nltl:hasTableLookupCase ?lookup .\n                ?lookup nltl:loadPatchDimensionClassFactor ?CFD .\n\n                FILTER ( ?Q != (0.639 * pow(?F, 0.61) * ?CFD) )\n            }\n        \"\"\" ;\n    ] .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 35766,
+      "input_tokens_details": {
+        "cached_tokens": 416,
+        "cache_write_tokens": 35344,
+        "input_tokens_per_turn": [
+          35766
+        ],
+        "cached_tokens_per_turn": [
+          416
+        ]
+      },
+      "output_tokens": 1997,
+      "output_tokens_details": {
+        "reasoning_tokens": 1200,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          1997
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 37763
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 12.339560499996878,
+  "physical_call": 3,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 35692,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 52716,
+    "input_plus_output_lower_bound": 51692,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 124849,
+    "route": "targeted_repair",
+    "logical_dispatch_attempt": 3,
+    "actual_provider_input_tokens": 35766,
+    "actual_input_minus_content_tokens": 74
+  }
+}

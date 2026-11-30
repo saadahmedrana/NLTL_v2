@@ -1,0 +1,74 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+
+# -----------------------------------------------------------------
+# Shape ensuring the presence of the required quantitative properties
+# on every ship (derived from its structural members via the
+# hasStructuralMember path).  The source clause is I2.9.4 (UR I2)
+# which states:
+#   bout / tfn ≤ 155 / √σ_y
+# where:
+#   bout – flange outstand (mm)
+#   tfn  – net flange thickness (mm)
+#   σ_y  – minimum upper yield stress (MPa)
+# -----------------------------------------------------------------
+
+nltl:FlangeOutstandAndStrengthShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:ship ;
+
+    # ---- mandatory presence of the three quantitative properties (via members) ----
+    sh:property [
+        sh:path nltl:hasStructuralMember/nltl:flangeOutstand ;
+        sh:minCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "Ship must have at least one structural member with a flange outstand (flangeOutstand)." ;
+    ] ;
+    sh:property [
+        sh:path nltl:hasStructuralMember/nltl:netFlangeThickness ;
+        sh:minCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "Ship must have at least one structural member with a net flange thickness (netFlangeThickness)." ;
+    ] ;
+    sh:property [
+        sh:path nltl:hasStructuralMember/nltl:yieldStrength ;
+        sh:minCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "Ship must have at least one structural member with a yield strength (yieldStrength)." ;
+    ] ;
+
+    # ---- SPARQL constraint that implements the inequality -----------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Flange outstand (bout) divided by net flange thickness (tfn) exceeds the limit 155 / √σ_y as required by I2.9.4." ;
+        sh:select """
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+
+            SELECT $this ?member ?boutVal ?tfnVal ?sigmaVal
+            WHERE {
+                $this nltl:hasStructuralMember ?member .
+                ?member nltl:flangeOutstand ?bout .
+                ?member nltl:netFlangeThickness ?tfn .
+                ?member nltl:yieldStrength ?sigma .
+
+                ?bout qudt:numericValue ?boutVal .
+                ?tfn  qudt:numericValue ?tfnVal .
+                ?sigma qudt:numericValue ?sigmaVal .
+
+                FILTER ( datatype(?boutVal) = xsd:decimal || datatype(?boutVal) = xsd:double )
+                FILTER ( datatype(?tfnVal)  = xsd:decimal || datatype(?tfnVal)  = xsd:double )
+                FILTER ( datatype(?sigmaVal)= xsd:decimal || datatype(?sigmaVal)= xsd:double )
+
+                BIND ( 155.0 / sqrt(?sigmaVal) AS ?maxRatio )
+                BIND ( ?boutVal / ?tfnVal       AS ?actualRatio )
+
+                FILTER ( ?actualRatio > ?maxRatio )
+            }
+        """ ;
+    ] .

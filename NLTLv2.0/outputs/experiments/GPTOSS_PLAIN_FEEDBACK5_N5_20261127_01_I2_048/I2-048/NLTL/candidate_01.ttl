@@ -1,0 +1,105 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix v:    <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+
+# -----------------------------------------------------------------
+# Shape targeting ships – ensures the required links are present
+# -----------------------------------------------------------------
+v:ShipShape
+    a sh:NodeShape ;
+    sh:targetClass v:ship ;
+    
+    # every ship must have a polar class
+    sh:property [
+        sh:path v:polarClass ;
+        sh:minCount 1 ;
+        sh:message "A ship must have a polar class (polarClass)." ;
+    ] ;
+    
+    # every ship must reference a steel‑grade requirement case
+    sh:property [
+        sh:path v:hasSteelGradeRequirementCase ;
+        sh:minCount 1 ;
+        sh:message "A ship must be linked to a steelGradeRequirementCase via hasSteelGradeRequirementCase." ;
+    ] ;
+    
+    # SPARQL constraint that checks the “not less than” rule from I2.12.1
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes [
+            sh:declare [ sh:prefix "v" ; sh:namespace "https://w3id.org/nltl/vocab#" ] ;
+            sh:declare [ sh:prefix "xsd" ; sh:namespace "http://www.w3.org/2001/XMLSchema#" ] ;
+        ] ;
+        sh:message "Actual hull structural steel grade must not be lower than the required grade as dictated by Table 8 (I2.12.1)." ;
+        sh:select """
+            SELECT $this
+            WHERE {
+                $this a v:ship .
+                $this v:hasSteelGradeRequirementCase ?case .
+                ?case v:actualHullStructuralSteelGrade ?actualGrade .
+                ?case v:requiredHullStructuralSteelGrade ?requiredGrade .
+                ?actualGrade v:steelGradeOrderRank ?actualRank .
+                ?requiredGrade v:steelGradeOrderRank ?requiredRank .
+                FILTER ( ?actualRank < ?requiredRank )   # lower rank = lower grade → violation
+            }
+        """ ;
+    ] .
+
+# -----------------------------------------------------------------
+# Shape targeting the steel‑grade requirement case (the table‑lookup case)
+# -----------------------------------------------------------------
+v:SteelGradeRequirementCaseShape
+    a sh:NodeShape ;
+    sh:targetClass v:steelGradeRequirementCase ;
+    
+    # link to the plating that the case applies to
+    sh:property [
+        sh:path v:steelGradeRequirementCasePlating ;
+        sh:minCount 1 ;
+        sh:class v:plating ;
+        sh:message "A steelGradeRequirementCase must be linked to a plating via steelGradeRequirementCasePlating." ;
+    ] ;
+    
+    # reference the correct table (Table 8)
+    sh:property [
+        sh:path v:tableReference ;
+        sh:minCount 1 ;
+        sh:hasValue v:iacsUrI2Table8 ;
+        sh:message "The steelGradeRequirementCase must reference Table 8 (iacsUrI2Table8)." ;
+    ] ;
+    
+    # actual grade used on the hull
+    sh:property [
+        sh:path v:actualHullStructuralSteelGrade ;
+        sh:minCount 1 ;
+        sh:class v:steelGradeValue ;
+        sh:message "Actual hull structural steel grade must be provided." ;
+    ] ;
+    
+    # required minimum grade according to Table 8
+    sh:property [
+        sh:path v:requiredHullStructuralSteelGrade ;
+        sh:minCount 1 ;
+        sh:class v:steelGradeValue ;
+        sh:message "Required hull structural steel grade (minimum) must be provided." ;
+    ] ;
+    
+    # the material class of the structural member
+    sh:property [
+        sh:path v:steelMaterialClass ;
+        sh:minCount 1 ;
+        sh:class v:steelMaterialClassValue ;
+        sh:message "Steel material class must be specified." ;
+    ] ;
+    
+    # as‑built plate thickness (quantity)
+    sh:property [
+        sh:path v:asBuiltPlateThickness ;
+        sh:minCount 1 ;
+        sh:nodeKind sh:IRI ;                # quantity values are IRIs (QUDT instances)
+        sh:message "As‑built plate thickness must be supplied as a QUDT QuantityValue." ;
+    ] .
+

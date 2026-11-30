@@ -1,0 +1,92 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <http://example.org/shapes/> .
+
+ex:I2_022_TnetShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:ship ;
+    # -----------------------------------------------------------------
+    # Required input quantities (must be reachable from the ship node)
+    # -----------------------------------------------------------------
+    sh:property [
+        sh:path ( nltl:hasPlating nltl:platingSupportedByStructuralMember nltl:frameSpacing ) ;
+        sh:minCount 1 ;
+        sh:message "Missing frame spacing (s) required for I2‑4‑2 calculation." ;
+    ] ;
+    sh:property [
+        sh:path ( nltl:hasPlating nltl:platingSupportedByStructuralMember nltl:hullAreaFactor ) ;
+        sh:minCount 1 ;
+        sh:message "Missing hull‑area factor (AF) required for I2‑4‑2 calculation." ;
+    ] ;
+    sh:property [
+        sh:path ( nltl:hasPlating nltl:peakPressureFactor ) ;
+        sh:minCount 1 ;
+        sh:message "Missing peak pressure factor (PPFp) required for I2‑4‑2 calculation." ;
+    ] ;
+    sh:property [
+        sh:path ( nltl:hasPlating nltl:averageIcePressure ) ;
+        sh:minCount 1 ;
+        sh:message "Missing average ice pressure (Pavg) required for I2‑4‑2 calculation." ;
+    ] ;
+    sh:property [
+        sh:path ( nltl:hasPlating nltl:yieldStrength ) ;
+        sh:minCount 1 ;
+        sh:message "Missing yield strength (σy) required for I2‑4‑2 calculation." ;
+    ] ;
+    sh:property [
+        sh:path ( nltl:hasPlating nltl:loadPatchHeight ) ;
+        sh:minCount 1 ;
+        sh:message "Missing load‑patch height (b) required for I2‑4‑2 calculation." ;
+    ] ;
+    # -----------------------------------------------------------------
+    # The computed net thickness (tnet) must equal the value expressed by
+    # the iceLoadRequiredNetPlateThickness property.
+    # -----------------------------------------------------------------
+    sh:property [
+        sh:path ( nltl:hasPlating nltl:iceLoadRequiredNetPlateThickness ) ;
+        sh:minCount 1 ;
+        sh:message "Missing reported net plate thickness (tnet)." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:prefixes [
+            sh:declare [ sh:prefix "nltl" ; sh:namespace "https://w3id.org/nltl/vocab#" ] ;
+            sh:declare [ sh:prefix "qudt" ; sh:namespace "http://qudt.org/schema/qudt/" ] ;
+            sh:declare [ sh:prefix "xsd"  ; sh:namespace "http://www.w3.org/2001/XMLSchema#" ]
+        ] ;
+        sh:select """ 
+            SELECT ?this ( (500 * ?sVal * sqrt((?afVal * ?ppfpVal * ?pavgVal) / ?sigmaYVal) / (1 + ?sVal / (2 * ?bVal))) AS ?calcTnet )
+            WHERE {
+                ?this nltl:hasPlating/nltl:platingSupportedByStructuralMember/nltl:frameSpacing ?sNode .
+                ?sNode qudt:numericValue ?sVal ;
+                       qudt:unit <http://qudt.org/vocab/unit/M> .
+
+                ?this nltl:hasPlating/nltl:platingSupportedByStructuralMember/nltl:hullAreaFactor ?afNode .
+                ?afNode qudt:numericValue ?afVal .
+
+                ?this nltl:hasPlating/nltl:peakPressureFactor ?ppfpNode .
+                ?ppfpNode qudt:numericValue ?ppfpVal .
+
+                ?this nltl:hasPlating/nltl:averageIcePressure ?pavgNode .
+                ?pavgNode qudt:numericValue ?pavgVal ;
+                          qudt:unit <http://qudt.org/vocab/unit/MegaPA> .
+
+                ?this nltl:hasPlating/nltl:yieldStrength ?ysNode .
+                ?ysNode qudt:numericValue ?sigmaYVal ;
+                        qudt:unit <http://qudt.org/vocab/unit/MegaPA> .
+
+                ?this nltl:hasPlating/nltl:loadPatchHeight ?bNode .
+                ?bNode qudt:numericValue ?bVal ;
+                       qudt:unit <http://qudt.org/vocab/unit/M> .
+
+                ?this nltl:hasPlating/nltl:iceLoadRequiredNetPlateThickness ?tnetNode .
+                ?tnetNode qudt:numericValue ?tnetVal ;
+                          qudt:unit <http://qudt.org/vocab/unit/MilliM> .
+
+                FILTER ( ABS(?tnetVal - ?calcTnet) <= 0.001 )
+            }
+        """ ;
+        sh:message "The net plate thickness (tnet) does not satisfy the I2‑4‑2 formula: 500·s·√((AF·PPFp·Pavg)/σy)/(1+s/(2·b))." ;
+    ] .

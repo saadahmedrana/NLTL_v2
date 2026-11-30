@@ -1,0 +1,325 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+
+# -----------------------------------------------------------------
+# Shape targeting plating to validate the net thickness required
+# for longitudinally‑framed plating (Ω ≤ 20 deg) as described in
+# I2.4.2 of UR I2.
+# -----------------------------------------------------------------
+
+nltl:PlatingNetThicknessShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:plating ;
+    # -------------------------------------------------------------
+    # Constraint for the case b ≥ s
+    # -------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Net plate thickness (tnet) does not satisfy the formula for longitudinally‑framed plating when b ≥ s." ;
+        sh:select """
+            PREFIX sh: <http://www.w3.org/ns/shacl#>
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt#>
+            PREFIX unit: <http://qudt.org/vocab/unit/>
+
+            SELECT $this WHERE {
+                # Framing angle Ω ≤ 20 deg
+                $this nltl:framingAngleOmega ?omegaQ .
+                ?omegaQ qudt:numericValue ?omegaVal .
+                ?omegaQ qudt:unit unit:DEG .
+                FILTER(?omegaVal <= 20) .
+
+                # Load patch height b and frame spacing s
+                $this nltl:loadPatchHeight ?bQ .
+                ?bQ qudt:numericValue ?b .
+                ?bQ qudt:unit unit:M .
+
+                $this nltl:platingSupportedByStructuralMember ?member .
+                ?member nltl:frameSpacing ?sQ .
+                ?sQ qudt:numericValue ?s .
+                ?sQ qudt:unit unit:M .
+
+                # Condition b ≥ s
+                FILTER(?b >= ?s) .
+
+                # Frame span l
+                ?member nltl:frameSpan ?lQ .
+                ?lQ qudt:numericValue ?l .
+                ?lQ qudt:unit unit:M .
+
+                # Hull area factor AF
+                ?member nltl:hullAreaFactor ?afQ .
+                ?afQ qudt:numericValue ?af .
+                ?afQ qudt:unit unit:UNITLESS .
+
+                # Peak pressure factor PPFp
+                $this nltl:peakPressureFactor ?ppfpQ .
+                ?ppfpQ qudt:numericValue ?ppfp .
+                ?ppfpQ qudt:unit unit:UNITLESS .
+
+                # Average ice pressure Pavg
+                $this nltl:averageIcePressure ?pavgQ .
+                ?pavgQ qudt:numericValue ?pavg .
+                ?pavgQ qudt:unit unit:MegaPA .
+
+                # Yield strength σy
+                $this nltl:yieldStrength ?ysQ .
+                ?ysQ qudt:numericValue ?ys .
+                ?ysQ qudt:unit unit:MegaPA .
+
+                # Compute tnet according to the clause (b ≥ s)
+                BIND( 500 * ?s * SQRT( (?af * ?ppfp * ?pavg) / ?ys ) / ( 1 + ?s / ( 2 * ?l ) ) AS ?tnetCalc ) .
+
+                # Retrieve the reported net thickness
+                $this nltl:iceLoadRequiredNetPlateThickness ?tnetQ .
+                ?tnetQ qudt:numericValue ?tnetVal .
+                ?tnetQ qudt:unit unit:MilliM .
+
+                # Allow a small tolerance (0.001 mm) for numeric rounding
+                FILTER( ABS(?tnetCalc - ?tnetVal) > 0.001 )
+            }
+        """ ;
+    ] ;
+    # -------------------------------------------------------------
+    # Constraint for the case b < s
+    # -------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Net plate thickness (tnet) does not satisfy the formula for longitudinally‑framed plating when b < s." ;
+        sh:select """
+            PREFIX sh: <http://www.w3.org/ns/shacl#>
+            PREFIX nltl: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt#>
+            PREFIX unit: <http://qudt.org/vocab/unit/>
+
+            SELECT $this WHERE {
+                # Framing angle Ω ≤ 20 deg
+                $this nltl:framingAngleOmega ?omegaQ .
+                ?omegaQ qudt:numericValue ?omegaVal .
+                ?omegaQ qudt:unit unit:DEG .
+                FILTER(?omegaVal <= 20) .
+
+                # Load patch height b and frame spacing s
+                $this nltl:loadPatchHeight ?bQ .
+                ?bQ qudt:numericValue ?b .
+                ?bQ qudt:unit unit:M .
+
+                $this nltl:platingSupportedByStructuralMember ?member .
+                ?member nltl:frameSpacing ?sQ .
+                ?sQ qudt:numericValue ?s .
+                ?sQ qudt:unit unit:M .
+
+                # Condition b < s
+                FILTER(?b < ?s) .
+
+                # Frame span l
+                ?member nltl:frameSpan ?lQ .
+                ?lQ qudt:numericValue ?l .
+                ?lQ qudt:unit unit:M .
+
+                # Hull area factor AF
+                ?member nltl:hullAreaFactor ?afQ .
+                ?afQ qudt:numericValue ?af .
+                ?afQ qudt:unit unit:UNITLESS .
+
+                # Peak pressure factor PPFp
+                $this nltl:peakPressureFactor ?ppfpQ .
+                ?ppfpQ qudt:numericValue ?ppfp .
+                ?ppfpQ qudt:unit unit:UNITLESS .
+
+                # Average ice pressure Pavg
+                $this nltl:averageIcePressure ?pavgQ .
+                ?pavgQ qudt:numericValue ?pavg .
+                ?pavgQ qudt:unit unit:MegaPA .
+
+                # Yield strength σy
+                $this nltl:yieldStrength ?ysQ .
+                ?ysQ qudt:numericValue ?ys .
+                ?ysQ qudt:unit unit:MegaPA .
+
+                # Compute the additional geometric factor for b < s
+                BIND( SQRT( (2 * ?b / ?s) - ( (?b / ?s) * (?b / ?s) ) ) AS ?geomFactor ) .
+
+                # Compute tnet according to the clause (b < s)
+                BIND( 500 * ?s * SQRT( (?af * ?ppfp * ?pavg) / ?ys ) * ?geomFactor / ( 1 + ?s / ( 2 * ?l ) ) AS ?tnetCalc ) .
+
+                # Retrieve the reported net thickness
+                $this nltl:iceLoadRequiredNetPlateThickness ?tnetQ .
+                ?tnetQ qudt:numericValue ?tnetVal .
+                ?tnetQ qudt:unit unit:MilliM .
+
+                # Allow a small tolerance (0.001 mm) for numeric rounding
+                FILTER( ABS(?tnetCalc - ?tnetVal) > 0.001 )
+            }
+        """ ;
+    ] ;
+    # -------------------------------------------------------------
+    # Unit consistency checks for the quantitative properties used
+    # -------------------------------------------------------------
+    sh:property [
+        sh:path nltl:framingAngleOmega ;
+        sh:class qudt:QuantityValue ;
+        sh:node [
+            sh:property [
+                sh:path qudt:numericValue ;
+                sh:datatype xsd:decimal ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+            sh:property [
+                sh:path qudt:unit ;
+                sh:hasValue unit:DEG ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+        ] ;
+    ] ;
+    sh:property [
+        sh:path nltl:loadPatchHeight ;
+        sh:class qudt:QuantityValue ;
+        sh:node [
+            sh:property [
+                sh:path qudt:numericValue ;
+                sh:datatype xsd:decimal ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+            sh:property [
+                sh:path qudt:unit ;
+                sh:hasValue unit:M ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+        ] ;
+    ] ;
+    sh:property [
+        sh:path nltl:frameSpacing ;
+        sh:class qudt:QuantityValue ;
+        sh:node [
+            sh:property [
+                sh:path qudt:numericValue ;
+                sh:datatype xsd:decimal ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+            sh:property [
+                sh:path qudt:unit ;
+                sh:hasValue unit:M ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+        ] ;
+    ] ;
+    sh:property [
+        sh:path nltl:frameSpan ;
+        sh:class qudt:QuantityValue ;
+        sh:node [
+            sh:property [
+                sh:path qudt:numericValue ;
+                sh:datatype xsd:decimal ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+            sh:property [
+                sh:path qudt:unit ;
+                sh:hasValue unit:M ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+        ] ;
+    ] ;
+    sh:property [
+        sh:path nltl:hullAreaFactor ;
+        sh:class qudt:QuantityValue ;
+        sh:node [
+            sh:property [
+                sh:path qudt:numericValue ;
+                sh:datatype xsd:decimal ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+            sh:property [
+                sh:path qudt:unit ;
+                sh:hasValue unit:UNITLESS ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+        ] ;
+    ] ;
+    sh:property [
+        sh:path nltl:peakPressureFactor ;
+        sh:class qudt:QuantityValue ;
+        sh:node [
+            sh:property [
+                sh:path qudt:numericValue ;
+                sh:datatype xsd:decimal ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+            sh:property [
+                sh:path qudt:unit ;
+                sh:hasValue unit:UNITLESS ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+        ] ;
+    ] ;
+    sh:property [
+        sh:path nltl:averageIcePressure ;
+        sh:class qudt:QuantityValue ;
+        sh:node [
+            sh:property [
+                sh:path qudt:numericValue ;
+                sh:datatype xsd:decimal ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+            sh:property [
+                sh:path qudt:unit ;
+                sh:hasValue unit:MegaPA ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+        ] ;
+    ] ;
+    sh:property [
+        sh:path nltl:yieldStrength ;
+        sh:class qudt:QuantityValue ;
+        sh:node [
+            sh:property [
+                sh:path qudt:numericValue ;
+                sh:datatype xsd:decimal ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+            sh:property [
+                sh:path qudt:unit ;
+                sh:hasValue unit:MegaPA ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+        ] ;
+    ] ;
+    sh:property [
+        sh:path nltl:iceLoadRequiredNetPlateThickness ;
+        sh:class qudt:QuantityValue ;
+        sh:node [
+            sh:property [
+                sh:path qudt:numericValue ;
+                sh:datatype xsd:decimal ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+            sh:property [
+                sh:path qudt:unit ;
+                sh:hasValue unit:MilliM ;
+                sh:minCount 1 ;
+                sh:maxCount 1 ;
+            ] ;
+        ] ;
+    ] .

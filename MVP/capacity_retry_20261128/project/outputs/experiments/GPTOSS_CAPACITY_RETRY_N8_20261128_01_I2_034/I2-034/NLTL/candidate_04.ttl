@@ -1,0 +1,112 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix nltl: <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix _:    <urn:uuid:> .
+
+# -----------------------------------------------------------------
+# Shape for longitudinal local frames in side structures (I2.7.1)
+# -----------------------------------------------------------------
+_:LongitudinalLocalFrameShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:ship ;
+    rdfs:label "Longitudinal local frame – structural requirement I2.7.1" ;
+    rdfs:comment """Longitudinal local frames in side structures must be dimensioned such that the
+combined effects of shear and bending (combinedShearAndBendingDemand) do not exceed the plastic
+strength (plasticStrength) of the member. Plastic strength is defined by the magnitude of the
+mid‑span load that causes a plastic collapse mechanism.""" .
+
+# -----------------------------------------------------------------
+# 1. The frame must be located in a side structure
+# -----------------------------------------------------------------
+_:LongitudinalLocalFrameShape sh:property [
+    sh:path ( nltl:hasStructuralMember / nltl:structuralLocation ) ;
+    sh:hasValue nltl:sideStructureLocation ;
+    sh:message "Longitudinal local frame must be located in a side structure (sideStructureLocation)." ;
+] .
+
+# -----------------------------------------------------------------
+# 2. Plastic strength (QuantityValue) must be present
+# -----------------------------------------------------------------
+_:LongitudinalLocalFrameShape sh:property [
+    sh:path ( nltl:hasStructuralMember / nltl:plasticStrength ) ;
+    sh:class qudt:QuantityValue ;
+    sh:minCount 1 ;
+    sh:message "Plastic strength must be supplied as a QUDT QuantityValue." ;
+] .
+
+# -----------------------------------------------------------------
+# 3. Plastic collapse mechanism description (string) must be present
+# -----------------------------------------------------------------
+_:LongitudinalLocalFrameShape sh:property [
+    sh:path ( nltl:hasStructuralMember / nltl:plasticCollapseMechanism ) ;
+    sh:datatype xsd:string ;
+    sh:minCount 1 ;
+    sh:message "Plastic collapse mechanism must be described (string)." ;
+] .
+
+# -----------------------------------------------------------------
+# 5. SPARQL‑based numeric comparison:
+#    plasticStrength ≥ combinedShearAndBendingDemand
+# -----------------------------------------------------------------
+_:LongitudinalLocalFrameShape sh:sparql [
+    a sh:SPARQLConstraint ;
+    sh:prefixes [
+        sh:declare [ sh:prefix "nltl" ; sh:namespace "https://w3id.org/nltl/vocab#" ] ;
+        sh:declare [ sh:prefix "qudt" ; sh:namespace "http://qudt.org/schema/qudt/" ] ;
+        sh:declare [ sh:prefix "xsd"  ; sh:namespace "http://www.w3.org/2001/XMLSchema#" ] ;
+    ] ;
+    sh:select """
+        SELECT $this ?psVal ?cdVal
+        WHERE {
+            $this nltl:hasStructuralMember ?member .
+            ?member nltl:plasticStrength ?ps .
+            ?ps     qudt:numericValue   ?psVal .
+
+            ?member nltl:hasStructuralMemberLoadCase ?lc .
+            ?lc    nltl:combinedShearAndBendingDemand ?cd .
+            ?cd    qudt:numericValue   ?cdVal .
+
+            FILTER ( ?psVal < ?cdVal )
+        }
+    """ ;
+    sh:message """
+        Plastic strength (${psVal}) is less than the combined shear and bending demand (${cdVal})
+        for the longitudinal local frame attached to ship $this. The member does not satisfy I2.7.1.
+    """ ;
+] .
+
+# -----------------------------------------------------------------
+# 6. (Optional) Orientation flag for longitudinal frames – present for traceability
+# -----------------------------------------------------------------
+_:LongitudinalLocalFrameShape sh:property [
+    sh:path ( nltl:hasStructuralMember / nltl:longitudinalFrameOrientation ) ;
+    sh:datatype xsd:boolean ;
+    sh:maxCount 1 ;
+    sh:message "Longitudinal frame orientation, if supplied, must be a boolean." ;
+] .
+
+# -----------------------------------------------------------------
+# 7. Ensure that at least one load case is linked (hasStructuralMemberLoadCase)
+# -----------------------------------------------------------------
+_:LongitudinalLocalFrameShape sh:property [
+    sh:path ( nltl:hasStructuralMember / nltl:hasStructuralMemberLoadCase ) ;
+    sh:class nltl:loadCase ;
+    sh:minCount 1 ;
+    sh:message "Each longitudinal local frame must be associated with at least one load case." ;
+] .
+
+# -----------------------------------------------------------------
+# Shape for load cases requiring combined shear and bending demand (support for property 4)
+# -----------------------------------------------------------------
+_:LoadCaseShape
+    a sh:NodeShape ;
+    sh:targetClass nltl:loadCase ;
+    sh:property [
+        sh:path nltl:combinedShearAndBendingDemand ;
+        sh:class qudt:QuantityValue ;
+        sh:minCount 1 ;
+        sh:message "Combined shear and bending demand must be supplied (QuantityValue) for each load case linked to the longitudinal local frame." ;
+    ] .

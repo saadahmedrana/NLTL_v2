@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n@prefix qudt: <http://qudt.org/schema/qudt/> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix :     <#> .\n\n:ShipEngineOutputShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    \n    ## --- Basic required properties -------------------------------------------------\n    # Construction stage date (must be on or after 2003‑09‑01)\n    sh:property [\n        sh:path nltl:constructionStageDate ;\n        sh:datatype xsd:date ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"A ship must have exactly one constructionStageDate.\" ;\n    ] ;\n    \n    # Ice class must be one of IA Super, IA, IB, IC\n    sh:property [\n        sh:path nltl:iceClass ;\n        sh:in ( nltl:iceClassIaSuper nltl:iceClassIa nltl:iceClassIb nltl:iceClassIc ) ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"Ice class must be IA Super, IA, IB or IC.\" ;\n    ] ;\n    \n    # Propeller count (1, 2 or 3)\n    sh:property [\n        sh:path nltl:propellerCount ;\n        sh:datatype xsd:integer ;\n        sh:minInclusive 1 ;\n        sh:maxInclusive 3 ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"Propeller count must be an integer between 1 and 3.\" ;\n    ] ;\n    \n    # Propeller pitch control type (controllable or fixed)\n    sh:property [\n        sh:path nltl:propellerPitchControlType ;\n        sh:in ( nltl:controllablePitch nltl:fixedPitch ) ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"Propeller pitch control type must be CP (controllable) or FP (fixed).\" ;\n    ] ;\n    \n    # Engine‑output coefficient Ke (dimensionless quantity)\n    sh:property [\n        sh:path nltl:engineOutputCoefficientKe ;\n        sh:nodeKind sh:BlankNodeOrIRI ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"engineOutputCoefficientKe (Ke) must be supplied as a QuantityValue.\" ;\n    ] ;\n    \n    # Brash‑ice channel resistance RCH (force, N)\n    sh:property [\n        sh:path nltl:brashIceChannelResistanceRch ;\n        sh:nodeKind sh:BlankNodeOrIRI ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"RCH must be supplied as a QuantityValue.\" ;\n    ] ;\n    \n    # Propeller diameter Dp (length, m)\n    sh:property [\n        sh:path nltl:propellerDiameter ;\n        sh:nodeKind sh:BlankNodeOrIRI ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"propellerDiameter must be supplied as a QuantityValue.\" ;\n    ] ;\n    \n    # Maximum continuous rating power (engine output, kW)\n    sh:property [\n        sh:path nltl:maximumContinuousRatingPower ;\n        sh:nodeKind sh:BlankNodeOrIRI ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"maximumContinuousRatingPower must be supplied as a QuantityValue.\" ;\n    ] ;\n    \n    ## --- SPARQL based constraints -------------------------------------------------\n    # 1. Construction date on/after 2003‑09‑01\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:select \"\"\"\n            SELECT $this (STR(?date) AS ?dateStr)\n            WHERE {\n                $this nltl:constructionStageDate ?date .\n                FILTER ( ?date >= \"2003-09-01\"^^xsd:date )\n            }\n        \"\"\" ;\n        sh:message \"The ship’s constructionStageDate must be on or after 2003‑09‑01.\" ;\n        sh:severity sh:Violation\n    ] ;\n    \n    # 2. Engine‑output floor based on ice class (1000 kW for IA, IB, IC; 2800 kW for IA Super)\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt/>\n            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>\n            SELECT $this ?actualPower\n            WHERE {\n                $this nltl:iceClass ?ic .\n                $this nltl:maximumContinuousRatingPower ?mpNode .\n                ?mpNode qudt:numericValue ?actualPower .\n                FILTER ( ?actualPower >= IF( ?ic = nltl:iceClassIaSuper, 2800.0, 1000.0 ) )\n            }\n        \"\"\" ;\n        sh:message \"Engine output must meet the minimum floor: 2800 kW for IA Super, 1000 kW for IA, IB, IC.\" ;\n        sh:severity sh:Violation\n    ] ;\n    \n    # 3. Verify that the supplied Ke value matches the table for the given propellerCount and pitch type.\n    #    (The exact mapping is retained as an **unresolved** material ambiguity – the shape records the requirement.)\n    #    This constraint therefore only flags the situation as informational.\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt/>\n            SELECT $this ?pc ?pt ?keVal ?expectedKe\n            WHERE {\n                $this nltl:propellerCount ?pc .\n                $this nltl:propellerPitchControlType ?pt .\n                $this nltl:engineOutputCoefficientKe ?keNode .\n                ?keNode qudt:numericValue ?keVal .\n                BIND ( IF( ?pc = 1 && ?pt = nltl:controllablePitch, 2.03,\n                      IF( ?pc = 1 && ?pt = nltl:fixedPitch,       2.26,\n                      IF( ?pc = 2 && ?pt = nltl:controllablePitch, 1.44,\n                      IF( ?pc = 2 && ?pt = nltl:fixedPitch,       1.60,\n                      IF( ?pc = 3 && ?pt = nltl:controllablePitch, 1.18,\n                      IF( ?pc = 3 && ?pt = nltl:fixedPitch,       1.31,\n                      -1) ) ) ) ) ) AS ?expectedKe )\n                FILTER ( ?expectedKe >= 0 && ?keVal != ?expectedKe )\n            }\n        \"\"\" ;\n        sh:message \"The supplied engineOutputCoefficientKe does not match the value defined in Table 3‑1 for the given propellerCount and pitch control type.\" ;\n        sh:severity sh:Info\n    ] ;\n    \n    # 4. Engine‑output adequacy using the formula P_min = Ke·(RCH/1000)^(3/2) / Dp\n    #    The calculation is performed once (the draught‑dependence of auxiliary parameters is not captured here;\n    #    this is recorded as an unresolved ambiguity).\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt/>\n            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>\n            SELECT $this\n            WHERE {\n                $this nltl:engineOutputCoefficientKe ?keNode .\n                $this nltl:brashIceChannelResistanceRch ?rchNode .\n                $this nltl:propellerDiameter ?dpNode .\n                $this nltl:maximumContinuousRatingPower ?mpNode .\n                \n                ?keNode qudt:numericValue ?ke .\n                ?rchNode qudt:numericValue ?rch .\n                ?dpNode qudt:numericValue ?dp .\n                ?mpNode qudt:numericValue ?actualPower .\n                \n                FILTER ( ?actualPower >= ( ?ke * pow( ( ?rch / 1000.0 ), 1.5 ) / ?dp ) )\n            }\n        \"\"\" ;\n        sh:message \"Engine output (maximumContinuousRatingPower) must be at least the calculated P_min = Ke·(RCH/1000)^(3/2) / Dp.\" ;\n        sh:severity sh:Violation\n    ] ;\n    \n    ## --- Comments on unresolved / ambiguous aspects ---------------------------------\n    # The regulatory text states that the calculation must be performed for two draughts\n    # (UIWL and LIWL) and that L and B are to be taken only at UIWL. The current SHACL\n    # model does **not** capture draught‑dependent parameters (e.g., displacement, hull\n    # geometry) because the supplied ontology does not provide properties for those\n    # values. Consequently the formula is applied once with the available quantities,\n    # and the need for separate UIWL/LIWL evaluations is recorded as an unresolved\n    # material ambiguity.\n    \n    # The minimum‑power floor (1000 kW / 2800 kW) is enforced, but the regulation also\n    # imposes a “no less than the greater of the two outputs” requirement. Since the\n    # two outputs cannot be distinguished without additional draught‑specific data,\n    # this aspect remains unresolved in the present shape.\n    \n    # Any further derived quantities (e.g., minimumRequiredPowerAtUpperIceWaterline,\n    # minimumRequiredPowerAtLowerIceWaterline) are not modelled as separate properties;\n    # they can be introduced in downstream shapes if the required input data become\n    # available.\n    .\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 53308,
+    "input_tokens_details": {
+      "cached_tokens": 416,
+      "cache_write_tokens": 52880,
+      "input_tokens_per_turn": [
+        53308
+      ],
+      "cached_tokens_per_turn": [
+        416
+      ]
+    },
+    "output_tokens": 3656,
+    "output_tokens_details": {
+      "reasoning_tokens": 1345,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        3656
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 56964
+  },
+  "provider_response": {
+    "id": "resp_a52735a2bc400224",
+    "created_at": 1795865710,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_a32f4f44b35920ee",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "We need to apply reviewer feedback: replace exponentiation '**' with pow. In previous_candidate SPARQL constraint 4 already uses pow? Let's see. In candidate code: in constraint 4: \n\n```\nFILTER ( ?actualPower >= ( ?ke * pow( ( ?rch / 1000.0 ), 1.5 ) / ?dp ) )\n```\n\nWait they already used pow. The reviewer says the current contains '**' and replace with pow. But candidate already uses pow. However technical diagnostics show error at constraint 4. Perhaps candidate code still has '**'? Let's double-check earlier lines: At top of candidate, constraint 4 lines: \n\n```\nFILTER ( ?actualPower >= ( ?ke * pow( ( ?rch / 1000.0 ), 1.5 ) / ?dp ) )\n```\n\nThat's correct. But diagnostics say parse error at line 21 col 17. Maybe there is another constraint earlier with '**'? I search earlier constraints: Constraint 2 uses IF etc no exponent. Constraint 3 uses IF. So maybe shape code that was earlier (maybe the actual previous candidate includes '**' but the provided snippet here already changed? The feedback expects change, but we need to verify actual code in previous_candidate. It seems already updated. But maybe there is hidden char or double parentheses causing parse issue? The diagnostic indicates location \"sh:select query[3] query\" meaning third SPARQL constraint? Let's count: constraint 1, 2, 3, 4 -> query[3] zero-based? maybe third (index 3) is the fourth constraint (since they start at 0). That's the one with pow which seems valid. But maybe they used \"**\" originally; but now code shows pow. But perhaps there is still '**' elsewhere in the shape? Wait earlier in constraint 2 they use IF with numbers 2800.0, 1000.0 ok.\n\nMaybe the error is because of missing semicolons or something causing parser mismatch? The diagnostic mentions \"Expected SelectQuery, found 'FILTER' (at char 880)\" meaning after SELECT clause maybe missing WHERE? Let's inspect that query: For constraint 4:\n\n```\nsh:select \"\"\" \n    PREFIX nltl: <https://w3id.org/nltl/vocab#>\n    PREFIX qudt: <http://qudt.org/schema/qudt/>\n    PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>\n    SELECT $this\n    WHERE {\n        $this nltl:engineOutputCoefficientKe ?keNode .\n        $this nltl:brashIceChannelResistanceRch ?rchNode .\n        $this nltl:propellerDiameter ?dpNode .\n        $this nltl:maximumContinuousRatingPower ?mpNode .\n        \n        ?keNode qudt:numericValue ?ke .\n        ?rchNode qudt:numericValue ?rch .\n        ?dpNode qudt:numericValue ?dp .\n        ?mpNode qudt:numericValue ?actualPower .\n        \n        FILTER ( ?actualPower >= ( ?ke * pow( ( ?rch / 1000.0 ), 1.5 ) / ?dp ) )\n    }\n\"\"\" ;\n```\n\nLooks syntactically correct. Why parse error? Could be that sh:select expects SELECT query with variables, but they use $this, which is allowed. Might be that they need to use SELECT ?this? But $this is SHACL variable. That's correct.\n\nPotential cause: using property path like nltl:propellerDiameter ?dpNode, but propellerDiameter is an object property expecting a QuantityValue node, not a literal; they then retrieve numericValue. That's okay.\n\nMaybe the issue: the query includes a blank line after SELECT $this before WHERE, which is okay.\n\nBut parse error expecting SelectQuery, found 'FILTER' suggests that perhaps the FILTER appears before a closing brace? maybe missing a closing brace for WHERE? looking: after FILTER line, there is a closing brace for WHERE, then close triple quotes. That's fine.\n\nBut maybe the issue is that the SELECT clause has no variables after SELECT, but SHACL expects SELECT clause to have something like \"?this\". $this is allowed? SPARQL 1.1: $this is a SHACL variable allowed only in SHACL not in generic SPARQL, but when using sh:select it's allowed. Implementation expects SELECT $this (or SELECT ?this?). I think SHACL spec says $this is used. So that's fine.\n\nMaybe earlier constraints cause parse error and index points to 3 but actually it's constraint 2? Let's examine constraint 2: \n\n```\nSELECT $this ?actualPower\nWHERE {\n    $this nltl:iceClass ?ic .\n    $this nltl:maximumContinuousRatingPower ?mpNode .\n    ?mpNode qudt:numericValue ?actualPower .\n    FILTER ( ?actualPower >= IF( ?ic = nltl:iceClassIaSuper, 2800.0, 1000.0 ) )\n}\n```\n\nThat's okay.\n\nConstraint 3: uses BIND and IF nest, okay.\n\nConstraint 1: SELECT $this (STR(?date) AS ?dateStr) ... ok.\n\nSo maybe the parse error is due to use of double quotes inside the SELECT string? The triple quotes delim delim; okay.\n\nMaybe the problem is that the SELECT query includes a variable ?actualPower but they also used ?actualPower as variable to compare; fine.\n\nPotentially the shape had a stray dot after last constraint before comments \".\": The shape ends with a dot line '.' after comments. That may cause parsing? In Turtle, after node shape definitions, they may need a period after each statement; but after the shape they have a period '.' alone which is okay as end of statement? Actually after last constraint ; the shape terminates with a '.' which is fine.\n\nGiven the feedback, maybe the original code still contains '**', but the snippet we have is after applying the fix? However the system expects us to apply fix. If code already has pow, applying change again might be no-op. But we can still reapply by ensuring '**' not present and pow present.\n\nThus we can keep shape unchanged.\n\nWe must output revised code with pow (already). Ensure no '**' anywhere. Search: there is no '**'.\n\nThus output same candidate.\n\nBut need to wrap with <BEGIN_SHACL> and <END_SHACL>.\n\nLet's produce final answer same as previous_candidate.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_91535b9379623055",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh:   <http://www.w3.org/ns/shacl#> .\n@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .\n@prefix qudt: <http://qudt.org/schema/qudt/> .\n@prefix nltl: <https://w3id.org/nltl/vocab#> .\n@prefix :     <#> .\n\n:ShipEngineOutputShape\n    a sh:NodeShape ;\n    sh:targetClass nltl:ship ;\n    \n    ## --- Basic required properties -------------------------------------------------\n    # Construction stage date (must be on or after 2003‑09‑01)\n    sh:property [\n        sh:path nltl:constructionStageDate ;\n        sh:datatype xsd:date ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"A ship must have exactly one constructionStageDate.\" ;\n    ] ;\n    \n    # Ice class must be one of IA Super, IA, IB, IC\n    sh:property [\n        sh:path nltl:iceClass ;\n        sh:in ( nltl:iceClassIaSuper nltl:iceClassIa nltl:iceClassIb nltl:iceClassIc ) ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"Ice class must be IA Super, IA, IB or IC.\" ;\n    ] ;\n    \n    # Propeller count (1, 2 or 3)\n    sh:property [\n        sh:path nltl:propellerCount ;\n        sh:datatype xsd:integer ;\n        sh:minInclusive 1 ;\n        sh:maxInclusive 3 ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"Propeller count must be an integer between 1 and 3.\" ;\n    ] ;\n    \n    # Propeller pitch control type (controllable or fixed)\n    sh:property [\n        sh:path nltl:propellerPitchControlType ;\n        sh:in ( nltl:controllablePitch nltl:fixedPitch ) ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"Propeller pitch control type must be CP (controllable) or FP (fixed).\" ;\n    ] ;\n    \n    # Engine‑output coefficient Ke (dimensionless quantity)\n    sh:property [\n        sh:path nltl:engineOutputCoefficientKe ;\n        sh:nodeKind sh:BlankNodeOrIRI ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"engineOutputCoefficientKe (Ke) must be supplied as a QuantityValue.\" ;\n    ] ;\n    \n    # Brash‑ice channel resistance RCH (force, N)\n    sh:property [\n        sh:path nltl:brashIceChannelResistanceRch ;\n        sh:nodeKind sh:BlankNodeOrIRI ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"RCH must be supplied as a QuantityValue.\" ;\n    ] ;\n    \n    # Propeller diameter Dp (length, m)\n    sh:property [\n        sh:path nltl:propellerDiameter ;\n        sh:nodeKind sh:BlankNodeOrIRI ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"propellerDiameter must be supplied as a QuantityValue.\" ;\n    ] ;\n    \n    # Maximum continuous rating power (engine output, kW)\n    sh:property [\n        sh:path nltl:maximumContinuousRatingPower ;\n        sh:nodeKind sh:BlankNodeOrIRI ;\n        sh:minCount 1 ;\n        sh:maxCount 1 ;\n        sh:message \"maximumContinuousRatingPower must be supplied as a QuantityValue.\" ;\n    ] ;\n    \n    ## --- SPARQL based constraints -------------------------------------------------\n    # 1. Construction date on/after 2003‑09‑01\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:select \"\"\"\n            SELECT $this (STR(?date) AS ?dateStr)\n            WHERE {\n                $this nltl:constructionStageDate ?date .\n                FILTER ( ?date >= \"2003-09-01\"^^xsd:date )\n            }\n        \"\"\" ;\n        sh:message \"The ship’s constructionStageDate must be on or after 2003‑09‑01.\" ;\n        sh:severity sh:Violation\n    ] ;\n    \n    # 2. Engine‑output floor based on ice class (1000 kW for IA, IB, IC; 2800 kW for IA Super)\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt/>\n            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>\n            SELECT $this ?actualPower\n            WHERE {\n                $this nltl:iceClass ?ic .\n                $this nltl:maximumContinuousRatingPower ?mpNode .\n                ?mpNode qudt:numericValue ?actualPower .\n                FILTER ( ?actualPower >= IF( ?ic = nltl:iceClassIaSuper, 2800.0, 1000.0 ) )\n            }\n        \"\"\" ;\n        sh:message \"Engine output must meet the minimum floor: 2800 kW for IA Super, 1000 kW for IA, IB, IC.\" ;\n        sh:severity sh:Violation\n    ] ;\n    \n    # 3. Verify that the supplied Ke value matches the table for the given propellerCount and pitch type.\n    #    (The exact mapping is retained as an **unresolved** material ambiguity – the shape records the requirement.)\n    #    This constraint therefore only flags the situation as informational.\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt/>\n            SELECT $this ?pc ?pt ?keVal ?expectedKe\n            WHERE {\n                $this nltl:propellerCount ?pc .\n                $this nltl:propellerPitchControlType ?pt .\n                $this nltl:engineOutputCoefficientKe ?keNode .\n                ?keNode qudt:numericValue ?keVal .\n                BIND ( IF( ?pc = 1 && ?pt = nltl:controllablePitch, 2.03,\n                      IF( ?pc = 1 && ?pt = nltl:fixedPitch,       2.26,\n                      IF( ?pc = 2 && ?pt = nltl:controllablePitch, 1.44,\n                      IF( ?pc = 2 && ?pt = nltl:fixedPitch,       1.60,\n                      IF( ?pc = 3 && ?pt = nltl:controllablePitch, 1.18,\n                      IF( ?pc = 3 && ?pt = nltl:fixedPitch,       1.31,\n                      -1) ) ) ) ) ) AS ?expectedKe )\n                FILTER ( ?expectedKe >= 0 && ?keVal != ?expectedKe )\n            }\n        \"\"\" ;\n        sh:message \"The supplied engineOutputCoefficientKe does not match the value defined in Table 3‑1 for the given propellerCount and pitch control type.\" ;\n        sh:severity sh:Info\n    ] ;\n    \n    # 4. Engine‑output adequacy using the formula P_min = Ke·(RCH/1000)^(3/2) / Dp\n    #    The calculation is performed once (the draught‑dependence of auxiliary parameters is not captured here;\n    #    this is recorded as an unresolved ambiguity).\n    sh:sparql [\n        a sh:SPARQLConstraint ;\n        sh:select \"\"\"\n            PREFIX nltl: <https://w3id.org/nltl/vocab#>\n            PREFIX qudt: <http://qudt.org/schema/qudt/>\n            PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>\n            SELECT $this\n            WHERE {\n                $this nltl:engineOutputCoefficientKe ?keNode .\n                $this nltl:brashIceChannelResistanceRch ?rchNode .\n                $this nltl:propellerDiameter ?dpNode .\n                $this nltl:maximumContinuousRatingPower ?mpNode .\n                \n                ?keNode qudt:numericValue ?ke .\n                ?rchNode qudt:numericValue ?rch .\n                ?dpNode qudt:numericValue ?dp .\n                ?mpNode qudt:numericValue ?actualPower .\n                \n                FILTER ( ?actualPower >= ( ?ke * pow( ( ?rch / 1000.0 ), 1.5 ) / ?dp ) )\n            }\n        \"\"\" ;\n        sh:message \"Engine output (maximumContinuousRatingPower) must be at least the calculated P_min = Ke·(RCH/1000)^(3/2) / Dp.\" ;\n        sh:severity sh:Violation\n    ] ;\n    \n    ## --- Comments on unresolved / ambiguous aspects ---------------------------------\n    # The regulatory text states that the calculation must be performed for two draughts\n    # (UIWL and LIWL) and that L and B are to be taken only at UIWL. The current SHACL\n    # model does **not** capture draught‑dependent parameters (e.g., displacement, hull\n    # geometry) because the supplied ontology does not provide properties for those\n    # values. Consequently the formula is applied once with the available quantities,\n    # and the need for separate UIWL/LIWL evaluations is recorded as an unresolved\n    # material ambiguity.\n    \n    # The minimum‑power floor (1000 kW / 2800 kW) is enforced, but the regulation also\n    # imposes a “no less than the greater of the two outputs” requirement. Since the\n    # two outputs cannot be distinguished without additional draught‑specific data,\n    # this aspect remains unresolved in the present shape.\n    \n    # Any further derived quantities (e.g., minimumRequiredPowerAtUpperIceWaterline,\n    # minimumRequiredPowerAtLowerIceWaterline) are not modelled as separate properties;\n    # they can be introduced in downstream shapes if the required input data become\n    # available.\n    .\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 53308,
+      "input_tokens_details": {
+        "cached_tokens": 416,
+        "cache_write_tokens": 52880,
+        "input_tokens_per_turn": [
+          53308
+        ],
+        "cached_tokens_per_turn": [
+          416
+        ]
+      },
+      "output_tokens": 3656,
+      "output_tokens_details": {
+        "reasoning_tokens": 1345,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          3656
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 56964
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 22.94797679100884,
+  "physical_call": 15,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 53234,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 70258,
+    "input_plus_output_lower_bound": 69234,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 187136,
+    "route": "targeted_repair",
+    "logical_dispatch_attempt": 15,
+    "actual_provider_input_tokens": 53308,
+    "actual_input_minus_content_tokens": 74
+  }
+}

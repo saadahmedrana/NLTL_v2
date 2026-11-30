@@ -1,0 +1,100 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix qudt: <http://qudt.org/schema/qudt#> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+@prefix vocab:<https://w3id.org/nltl/vocab#> .
+@prefix ex:   <http://example.org/shapes#> .
+
+# -----------------------------------------------------------------
+# Declarations for the vocabulary terms used in the shapes
+# -----------------------------------------------------------------
+vocab:iceLoadCycleCount a rdf:Property ;
+    rdfs:domain vocab:ship ;
+    rdfs:range xsd:integer .
+
+vocab:propellerBladeCount a rdf:Property ;
+    rdfs:domain vocab:ship ;
+    rdfs:range xsd:integer .
+
+vocab:effectiveIceLoadCycleCount a rdf:Property ;
+    rdfs:domain vocab:ship ;
+    rdfs:range qudt:QuantityValue .
+
+vocab:propellerIceInteractionComponent a rdfs:Class ;
+    rdfs:subClassOf vocab:machineryComponent .
+
+vocab:ship a rdfs:Class .
+
+# -----------------------------------------------------------------
+# Shape for the requirement TRF‑080 (propeller/ice interaction component)
+# -----------------------------------------------------------------
+ex:TRF-080Shape
+    a sh:NodeShape ;
+    sh:targetClass vocab:ship ;
+    
+    # Ice load cycle count (Nice) – required integer
+    sh:property [
+        sh:path vocab:iceLoadCycleCount ;
+        sh:datatype xsd:integer ;
+        sh:minCount 1 ;
+        sh:message "A ship must specify the ice load cycle count (Nice)."
+    ] ;
+    
+    # Propeller blade count (Z) – required integer
+    sh:property [
+        sh:path vocab:propellerBladeCount ;
+        sh:datatype xsd:integer ;
+        sh:minCount 1 ;
+        sh:message "A ship must specify the number of propeller blades (Z)."
+    ] ;
+    
+    # Effective ice load cycle count = Nice × Z (unit‑less quantity)
+    sh:property [
+        sh:path vocab:effectiveIceLoadCycleCount ;
+        sh:minCount 1 ;
+        sh:node ex:EffectiveIceLoadQuantityShape ;
+        sh:message "A ship must provide an effective ice load cycle count (Nice × Z) as a unit‑less QuantityValue."
+    ] ;
+    
+    # -----------------------------------------------------------------
+    # SPARQL constraint enforcing Nice × Z = effectiveIceLoadCycleCount
+    # -----------------------------------------------------------------
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "The effective ice load cycle count must equal the product of the ice load cycle count (Nice) and the propeller blade count (Z)." ;
+        sh:select """
+            PREFIX vocab: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt:  <http://qudt.org/schema/qudt#>
+            PREFIX unit:  <http://qudt.org/vocab/unit/>
+            SELECT $this ?nice ?z ?val
+            WHERE {
+                $this vocab:iceLoadCycleCount ?nice .
+                $this vocab:propellerBladeCount ?z .
+                $this vocab:effectiveIceLoadCycleCount ?effQV .
+                ?effQV qudt:numericValue ?val .
+                ?effQV qudt:unit unit:UNITLESS .
+                BIND (xsd:decimal(?nice) * xsd:decimal(?z) AS ?expected) .
+                FILTER ( ?expected != ?val )
+            }
+        """ ;
+    ] .
+
+# -----------------------------------------------------------------
+# Shape for the QuantityValue representing the effective count
+# -----------------------------------------------------------------
+ex:EffectiveIceLoadQuantityShape
+    a sh:NodeShape ;
+    sh:property [
+        sh:path qudt:numericValue ;
+        sh:datatype xsd:decimal ;
+        sh:minCount 1 ;
+        sh:message "The effective ice load cycle count must have a numeric (unit‑less) value."
+    ] ;
+    sh:property [
+        sh:path qudt:unit ;
+        sh:hasValue unit:UNITLESS ;
+        sh:minCount 1 ;
+        sh:message "The unit of the effective ice load cycle count must be unit‑less."
+    ] .

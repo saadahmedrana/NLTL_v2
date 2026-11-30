@@ -1,0 +1,149 @@
+{
+  "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix ex: <http://example.org/shapes#> .\n\n# -------------------------------------------------\n# Main shape: each ship must have an approval record\n# -------------------------------------------------\nex:ShipScantlingApprovalShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:property [\n        sh:path vocab:hasApprovalRecord ;\n        sh:name \"has approval record\" ;\n        sh:description \"Link to the approval record containing scantling approval information.\" ;\n        sh:node ex:ApprovalRecordShape ;\n        sh:minCount 1 ;\n    ] .\n\n# -------------------------------------------------\n# Shape applied to the approval record\n# -------------------------------------------------\nex:ApprovalRecordShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:approvalRecord ;\n    # Common properties that must exist regardless of category\n    sh:property [\n        sh:path vocab:approvingAuthority ;\n        sh:minCount 1 ;\n        sh:datatype xsd:string ;\n        sh:description \"The administration or recognised organisation that approved the scantlings.\" ;\n    ] ;\n    sh:property [\n        sh:path vocab:approvalStandard ;\n        sh:minCount 1 ;\n        sh:datatype xsd:string ;\n        sh:description \"Standards taken into account for the approval.\" ;\n    ] ;\n    sh:property [\n        sh:path vocab:scantlingApprovalStatus ;\n        sh:minCount 1 ;\n        sh:class vocab:evidenceState ;\n        sh:description \"Lifecycle state of the scantling approval (e.g., Approved, Draft, …).\" ;\n    ] ;\n    # Conditional logic based on ship category and ice‑strengthening\n    sh:or (\n        ex:CatABConstraint\n        ex:CatCIceStrengthenedConstraint\n    ) .\n\n# -------------------------------------------------\n# Constraint for Category A and Category B ships\n# -------------------------------------------------\nex:CatABConstraint\n    a sh:NodeShape ;\n    sh:property [\n        sh:path vocab:shipCategory ;\n        sh:in ( vocab:polarShipCategoryA vocab:polarShipCategoryB ) ;\n        sh:description \"Ship is Category A or B.\" ;\n    ] .\n\n# -------------------------------------------------\n# Constraint for Category C ships that are ice‑strengthened\n# -------------------------------------------------\nex:CatCIceStrengthenedConstraint\n    a sh:NodeShape ;\n    sh:property [\n        sh:path vocab:shipCategory ;\n        sh:hasValue vocab:polarShipCategoryC ;\n        sh:description \"Ship is Category C.\" ;\n    ] ;\n    sh:property [\n        sh:path vocab:shipIceStrengthened ;\n        sh:hasValue \"true\"^^xsd:boolean ;\n        sh:description \"Category C ship is ice‑strengthened.\" ;\n    ] ;\n    # When ice‑strengthened, operating ice type and concentration must be supplied\n    sh:property [\n        sh:path vocab:operatingIceType ;\n        sh:minCount 1 ;\n        sh:datatype xsd:string ;\n        sh:description \"Ice type for which the scantlings were approved.\" ;\n    ] ;\n    sh:property [\n        sh:path vocab:operatingIceConcentration ;\n        sh:minCount 1 ;\n        sh:class qudt:QuantityValue ;\n        sh:description \"Ice concentration (dimensionless ratio) relevant to the approval.\" ;\n    ] .\n\n<END_SHACL>",
+  "status": "completed",
+  "finish_reason": null,
+  "usage": {
+    "input_tokens": 29501,
+    "input_tokens_details": {
+      "cached_tokens": 656,
+      "cache_write_tokens": 28832,
+      "input_tokens_per_turn": [
+        29501
+      ],
+      "cached_tokens_per_turn": [
+        656
+      ]
+    },
+    "output_tokens": 2303,
+    "output_tokens_details": {
+      "reasoning_tokens": 1487,
+      "tool_output_tokens": 0,
+      "output_tokens_per_turn": [
+        2303
+      ],
+      "tool_output_tokens_per_turn": [
+        0
+      ]
+    },
+    "total_tokens": 31804
+  },
+  "provider_response": {
+    "id": "resp_80a0031baa8b1aa5",
+    "created_at": 1795858575,
+    "incomplete_details": null,
+    "instructions": null,
+    "metadata": null,
+    "model": "gpt-oss-120b",
+    "object": "response",
+    "output": [
+      {
+        "id": "rs_8d5d0def6bb5ee6e",
+        "summary": [],
+        "type": "reasoning",
+        "content": [
+          {
+            "text": "The task: produce a SHACL shape graph representing the requirement IMO-032 concerning scantling approval. Need to use ontology terms and mapping. Use owner class ship, approvalRecord etc. Should capture constraints: For each ship, there is an approvalRecord with properties: approvingAuthority (string?), approvalStandard (string?), shipCategory (polarShipCategoryValue), shipIceStrengthened (boolean maybe), scantlingApprovalStatus (evidenceState), and also possibly operatingIceConcentration and operatingIceType (but those are related to approvalRecord? Actually quantity properties belong to approvalRecord as domain). The requirement says: \"Scantlings of category A ships shall be approved by the Administration, or a recognized organization accepted by it, taking into account standards acceptable to the Organization or other standards offering an equivalent level of safety; scantlings of category B ships shall be approved ... ; and scantlings of ice strengthened category C ships shall be approved ... taking into account acceptable standards adequate for the ice types and concentrations encountered in the area of operation.\"\n\nThus constraints:\n\n- shipCategory determines which clause applies.\n- For category A: approvingAuthority must be \"Administration\" or a recognized organization accepted by it. Not enforce exact list, but maybe constraint that approvingAuthority is a non-empty string. Also approvalStandard must be a string (standard acceptable).\n\n- For category B: same as A.\n\n- For category C with shipIceStrengthened true: same kind but standards must be adequate for ice types and concentrations encountered. That may involve operatingIceType and operatingIceConcentration properties on approvalRecord (since they belong there). Could require presence of those when shipIceStrengthened true and category C.\n\n- Also clause .4: \"a category C ship need not be ice strengthened if, in the opinion of the Administration, the ship's structure is adequate for its intended operation.\" So for category C, if shipIceStrengthened false, then no requirement? So no constraints.\n\nThus we create shape targeting ship (class). Use sh:targetClass <https://w3id.org/nltl/vocab#ship>. Inside, property paths via hasApprovalRecord to approvalRecord. Then constraints on approvalRecord based on shipCategory etc. SHACL supports sh:property with sh:path and sh:or, sh:if, sh:then? Actually SHACL has sh:if / sh:then (SHACL 2) but we can use sh:property with sh:or conditions referencing those properties. Simpler: use sh:property with sh:path <hasApprovalRecord> and sh:node with a shape that includes constraints using sh:property constraints with sh:or using sh:or referencing shipCategory values.\n\nWe'll create a nested shape for approvalRecord: with sh:targetClass? Not needed. Use sh:node.\n\nDefine prefixes: sh, rdf, rdfs, xsd, rdfs etc.\n\nDefine shape: :ShipScantlingApprovalShape a sh:NodeShape; sh:targetClass vocab:ship; sh:property [ sh:path vocab:hasApprovalRecord; sh:node :ApprovalRecordShape ].\n\nDefine :ApprovalRecordShape a sh:NodeShape; sh:property constraints:\n\n- shipCategory property must have value one of Category A, B, C (could be specified via sh:in with list of IRIs).\n\n- approvingAuthority sh:minCount 1; sh:datatype xsd:string.\n\n- approvalStandard sh:minCount 1; sh:datatype xsd:string.\n\n- scantlingApprovalStatus sh:minCount 1; sh:class vocab:evidenceState (maybe require Approved state? Not in requirement). We'll just require some state.\n\nThen conditional constraints:\n\n- For shipCategory = Category A or B, no additional condition beyond having approvingAuthority and approvalStandard.\n\n- For shipCategory = Category C and shipIceStrengthened true, require also operatingIceType and operatingIceConcentration present on approvalRecord (since those are quantity/datatypes) and perhaps require that approvalStandard references ice types etc but can't enforce content. We'll assert presence: operatingIceType sh:minCount 1; datatype string. operatingIceConcentration sh:minCount 1; sh:nodeKind sh:Literal; sh:datatype xsd:decimal? Actually quantity property range is QuantityValue (qudt). So require that it's a blank node of that class with numericValue etc. Could assert sh:nodeKind sh:IRI? No it's a blank node with type qudt:QuantityValue. We'll assert that value has rdf:type qudt:QuantityValue (we can use sh:class). Also we may need to capture numericValue and unit but that's deeper.\n\nSimplify: require that operatingIceConcentration property exists and its value is a blank node with qudt:QuantityValue type; use sh:class <http://qudt.org/schema/qudt/QuantityValue>. Similarly for operatingIceType is a string, but domain is approvalRecord and datatype string.\n\nConditional constraints: SHACL 2 if/then/else can be used:\n\n:ApprovalRecordShape sh:property [ sh:path vocab:shipCategory; sh:in ( polarShipCategoryA polarShipCategoryB polarShipCategoryC ) ].\n\nthen, we can use sh:if with sh:property? Actually sh:if expects a shape. Define shape for category A/B: :CatABShape a sh:NodeShape; sh:property [ sh:path vocab:shipCategory; sh:in ( polarShipCategoryA polarShipCategoryB ) ]; sh:property [ sh:path vocab:approvingAuthority; sh:minCount 1; sh:datatype xsd:string ]; sh:property [ sh:path vocab:approvalStandard; sh:minCount 1; sh:datatype xsd:string ].\n\nDefine :CatCIceStrengthenedShape a sh:NodeShape; sh:property [ sh:path vocab:shipCategory; sh:hasValue polarShipCategoryC ]; sh:property [ sh:path vocab:shipIceStrengthened; sh:hasValue \"true\"^^xsd:boolean ]; plus same approvingAuthority & approvalStandard, plus operatingIceType and operatingIceConcentration.\n\nUse sh:or at top: either matches CatABShape or CatCIceStrengthenedShape or Category C not ice strengthened (no constraints?) Might be allowed to have no further constraints. Could skip.\n\nImplement sh:or with list of shapes.\n\nThus :ApprovalRecordShape sh:or ( :CatABConstraint :CatCIceStrengthenedConstraint ).\n\nDefine each.\n\nAlso include for Category C not ice strengthened, we can just allow any (no constraints), or ensure that if shipIceStrengthened false, no requirement, so shape should not enforce extra.\n\nThus the sh:or includes two shapes.\n\nNow include correct IRIs: use full IRIs with prefixes: ex: use prefix vocab: <https://w3id.org/nltl/vocab#> and qudt etc.\n\nNeed quantityEncoding numeric_predicate etc not needed for shape.\n\nDefine the shape.\n\nAlso include shallow constraints for evidenceState approved maybe but not mandated.\n\nWe'll include scantlingApprovalStatus with minCount 1 and class vocab:evidenceState (maybe specific Approved). Could also require that it's Approved if you want but not in text.\n\nThus answer.\n\nNeed to output between <BEGIN_SHACL> and <END_SHACL>.\n\nLet's craft Turtle.\n\n",
+            "type": "reasoning_text"
+          }
+        ],
+        "encrypted_content": null,
+        "status": null
+      },
+      {
+        "id": "msg_943a4b76bf4362ff",
+        "content": [
+          {
+            "annotations": [],
+            "text": "<BEGIN_SHACL>\n@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n@prefix vocab: <https://w3id.org/nltl/vocab#> .\n@prefix qudt: <http://qudt.org/schema/qudt#> .\n@prefix ex: <http://example.org/shapes#> .\n\n# -------------------------------------------------\n# Main shape: each ship must have an approval record\n# -------------------------------------------------\nex:ShipScantlingApprovalShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:ship ;\n    sh:property [\n        sh:path vocab:hasApprovalRecord ;\n        sh:name \"has approval record\" ;\n        sh:description \"Link to the approval record containing scantling approval information.\" ;\n        sh:node ex:ApprovalRecordShape ;\n        sh:minCount 1 ;\n    ] .\n\n# -------------------------------------------------\n# Shape applied to the approval record\n# -------------------------------------------------\nex:ApprovalRecordShape\n    a sh:NodeShape ;\n    sh:targetClass vocab:approvalRecord ;\n    # Common properties that must exist regardless of category\n    sh:property [\n        sh:path vocab:approvingAuthority ;\n        sh:minCount 1 ;\n        sh:datatype xsd:string ;\n        sh:description \"The administration or recognised organisation that approved the scantlings.\" ;\n    ] ;\n    sh:property [\n        sh:path vocab:approvalStandard ;\n        sh:minCount 1 ;\n        sh:datatype xsd:string ;\n        sh:description \"Standards taken into account for the approval.\" ;\n    ] ;\n    sh:property [\n        sh:path vocab:scantlingApprovalStatus ;\n        sh:minCount 1 ;\n        sh:class vocab:evidenceState ;\n        sh:description \"Lifecycle state of the scantling approval (e.g., Approved, Draft, …).\" ;\n    ] ;\n    # Conditional logic based on ship category and ice‑strengthening\n    sh:or (\n        ex:CatABConstraint\n        ex:CatCIceStrengthenedConstraint\n    ) .\n\n# -------------------------------------------------\n# Constraint for Category A and Category B ships\n# -------------------------------------------------\nex:CatABConstraint\n    a sh:NodeShape ;\n    sh:property [\n        sh:path vocab:shipCategory ;\n        sh:in ( vocab:polarShipCategoryA vocab:polarShipCategoryB ) ;\n        sh:description \"Ship is Category A or B.\" ;\n    ] .\n\n# -------------------------------------------------\n# Constraint for Category C ships that are ice‑strengthened\n# -------------------------------------------------\nex:CatCIceStrengthenedConstraint\n    a sh:NodeShape ;\n    sh:property [\n        sh:path vocab:shipCategory ;\n        sh:hasValue vocab:polarShipCategoryC ;\n        sh:description \"Ship is Category C.\" ;\n    ] ;\n    sh:property [\n        sh:path vocab:shipIceStrengthened ;\n        sh:hasValue \"true\"^^xsd:boolean ;\n        sh:description \"Category C ship is ice‑strengthened.\" ;\n    ] ;\n    # When ice‑strengthened, operating ice type and concentration must be supplied\n    sh:property [\n        sh:path vocab:operatingIceType ;\n        sh:minCount 1 ;\n        sh:datatype xsd:string ;\n        sh:description \"Ice type for which the scantlings were approved.\" ;\n    ] ;\n    sh:property [\n        sh:path vocab:operatingIceConcentration ;\n        sh:minCount 1 ;\n        sh:class qudt:QuantityValue ;\n        sh:description \"Ice concentration (dimensionless ratio) relevant to the approval.\" ;\n    ] .\n\n<END_SHACL>",
+            "type": "output_text",
+            "logprobs": null
+          }
+        ],
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+        "phase": null
+      }
+    ],
+    "parallel_tool_calls": true,
+    "temperature": 1.0,
+    "tool_choice": "none",
+    "tools": [],
+    "top_p": 1.0,
+    "background": false,
+    "max_output_tokens": 16000,
+    "max_tool_calls": null,
+    "previous_response_id": null,
+    "prompt": null,
+    "prompt_cache_options": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": null,
+    "reasoning": null,
+    "safety_identifier": null,
+    "service_tier": "auto",
+    "status": "completed",
+    "text": null,
+    "top_logprobs": null,
+    "truncation": "disabled",
+    "usage": {
+      "input_tokens": 29501,
+      "input_tokens_details": {
+        "cached_tokens": 656,
+        "cache_write_tokens": 28832,
+        "input_tokens_per_turn": [
+          29501
+        ],
+        "cached_tokens_per_turn": [
+          656
+        ]
+      },
+      "output_tokens": 2303,
+      "output_tokens_details": {
+        "reasoning_tokens": 1487,
+        "tool_output_tokens": 0,
+        "output_tokens_per_turn": [
+          2303
+        ],
+        "tool_output_tokens_per_turn": [
+          0
+        ]
+      },
+      "total_tokens": 31804
+    },
+    "user": null,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "kv_transfer_params": null,
+    "ec_transfer_params": null,
+    "input_messages": null,
+    "output_messages": null
+  },
+  "returned_model": "gpt-oss-120b",
+  "identity_status": "MATCH",
+  "elapsed_seconds": 13.706334792019334,
+  "physical_call": 1,
+  "final_output_present": true,
+  "token_budget": {
+    "encoding": "o200k_harmony",
+    "supplied_text_tokens": 29427,
+    "input_text_count_verified": true,
+    "complete_provider_input_count_verified": false,
+    "provider_framing_tokens": null,
+    "requested_output_tokens": 16000,
+    "local_safety_margin_tokens": 1024,
+    "budgeted_total_with_safety_margin": 46451,
+    "input_plus_output_lower_bound": 45427,
+    "model_context_tokens": 131072,
+    "provider_context_tokens": null,
+    "provider_max_output_tokens": null,
+    "exceeds_known_token_limit": false,
+    "status": "CONTENT_COUNT_WITHIN_LIMIT_PROVIDER_FRAMING_UNVERIFIED",
+    "uncertainty": "Provider-added framing, deployed tokenizer revision and any lower provider limit are not exposed. Count is verified for supplied text under pinned public tokenizer, not claimed exact full provider input. Provider context rejection is terminal; truncation stays disabled.",
+    "material_context_truncated": false,
+    "request_bytes": 102650,
+    "route": "generation",
+    "logical_dispatch_attempt": 1,
+    "actual_provider_input_tokens": 29501,
+    "actual_input_minus_content_tokens": 74
+  }
+}

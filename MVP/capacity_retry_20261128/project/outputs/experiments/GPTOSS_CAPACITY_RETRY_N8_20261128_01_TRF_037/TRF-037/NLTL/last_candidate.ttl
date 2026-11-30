@@ -1,0 +1,152 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix nlv:  <https://w3id.org/nltl/vocab#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+
+#########################
+# Shape for Ship
+#########################
+nlv:ShipShape
+    a sh:NodeShape ;
+    sh:targetClass nlv:ship ;
+    # Prefix declarations for SPARQL constraints
+    sh:declare [ sh:prefix "nlv" ; sh:namespace "https://w3id.org/nltl/vocab#" ] ;
+    sh:declare [ sh:prefix "qudt" ; sh:namespace "http://qudt.org/schema/qudt/" ] ;
+    sh:declare [ sh:prefix "unit" ; sh:namespace "http://qudt.org/vocab/unit/" ] ;
+
+    # shipSizeEngineOutputFactorCd (c_d)
+    sh:property [
+        sh:path nlv:shipSizeEngineOutputFactorCd ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class qudt:QuantityValue ;
+        sh:property [
+            sh:path qudt:numericValue ;
+            sh:datatype xsd:decimal ;
+        ] ;
+        sh:property [
+            sh:path qudt:unit ;
+            sh:hasValue unit:UNITLESS ;
+        ] ;
+    ] ;
+
+    # iceClassFactorCp (c_p)
+    sh:property [
+        sh:path nlv:iceClassFactorCp ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class qudt:QuantityValue ;
+        sh:property [
+            sh:path qudt:numericValue ;
+            sh:datatype xsd:decimal ;
+        ] ;
+        sh:property [
+            sh:path qudt:unit ;
+            sh:hasValue unit:UNITLESS ;
+        ] ;
+    ] ;
+
+    # nominalIcePressureP0 (p_0) – mandatory
+    sh:property [
+        sh:path nlv:nominalIcePressureP0 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class qudt:QuantityValue ;
+        sh:property [
+            sh:path qudt:numericValue ;
+            sh:datatype xsd:decimal ;
+        ] ;
+        sh:property [
+            sh:path qudt:unit ;
+            sh:hasValue unit:MegaPA ;
+        ] ;
+    ] ;
+
+    # icePressure (p) – result of the formula
+    sh:property [
+        sh:path nlv:icePressure ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class qudt:QuantityValue ;
+        sh:property [
+            sh:path qudt:numericValue ;
+            sh:datatype xsd:decimal ;
+        ] ;
+        sh:property [
+            sh:path qudt:unit ;
+            sh:hasValue unit:MegaPA ;
+        ] ;
+    ] ;
+
+    # link to at least one DirectAnalysisCase (where c_a resides)
+    sh:property [
+        sh:path nlv:hasDirectAnalysisCase ;
+        sh:minCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:node nlv:DirectAnalysisCaseShape ;
+    ] ;
+
+    # SPARQL constraint that enforces the design‑ice‑pressure formula
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:select """ 
+            PREFIX nlv: <https://w3id.org/nltl/vocab#>
+            PREFIX qudt: <http://qudt.org/schema/qudt/>
+            PREFIX unit: <http://qudt.org/vocab/unit/>
+            SELECT $this WHERE {
+                # c_d
+                $this nlv:shipSizeEngineOutputFactorCd ?cdNode .
+                ?cdNode qudt:numericValue ?cdVal .
+                ?cdNode qudt:unit unit:UNITLESS .
+
+                # c_p
+                $this nlv:iceClassFactorCp ?cpNode .
+                ?cpNode qudt:numericValue ?cpVal .
+                ?cpNode qudt:unit unit:UNITLESS .
+
+                # c_a (from a DirectAnalysisCase)
+                $this nlv:hasDirectAnalysisCase ?dac .
+                ?dac nlv:iceLoadAreaFactorCa ?caNode .
+                ?caNode qudt:numericValue ?caVal .
+                ?caNode qudt:unit unit:UNITLESS .
+
+                # p_0
+                $this nlv:nominalIcePressureP0 ?p0Node .
+                ?p0Node qudt:numericValue ?p0Val .
+                ?p0Node qudt:unit unit:MegaPA .
+
+                # reported p
+                $this nlv:icePressure ?pNode .
+                ?pNode qudt:numericValue ?pVal .
+                ?pNode qudt:unit unit:MegaPA .
+
+                # compute expected p
+                BIND ( ?cdVal * ?cpVal * ?caVal * ?p0Val AS ?expected ) .
+
+                # tolerance – a very small absolute difference is allowed
+                FILTER ( abs(?pVal - ?expected) > 0.000001 )
+            }
+        """ ;
+        sh:message "Ice pressure (p) does not satisfy the regulatory formula p = c_d * c_p * c_a * p_0 (Clause 4.2.2)." ;
+    ] .
+
+#########################
+# Shape for DirectAnalysisCase
+#########################
+nlv:DirectAnalysisCaseShape
+    a sh:NodeShape ;
+    # No targetClass – applied via sh:node on hasDirectAnalysisCase property
+
+    # iceLoadAreaFactorCa (c_a)
+    sh:property [
+        sh:path nlv:iceLoadAreaFactorCa ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class qudt:QuantityValue ;
+        sh:property [
+            sh:path qudt:numericValue ;
+            sh:datatype xsd:decimal ;
+        ] ;
+        sh:property [
+            sh:path qudt:unit ;
+            sh:hasValue unit:UNITLESS ;
+        ] ;
+    ] .
